@@ -776,14 +776,6 @@ export default function InvoiceForm() {
         ) : (
           /* ===== Preview & Download ===== */
           <div className="space-y-6">
-            {/* Tombol kembali di atas, langsung terlihat tanpa scroll */}
-            <button
-              onClick={backToEdit}
-              className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 border-2 border-gold-300 hover:border-gold-400 hover:bg-gold-50 active:bg-gold-100 text-gold-700 font-semibold rounded-xl transition-colors"
-            >
-              <span className="text-lg leading-none">←</span> Kembali &amp; Edit
-            </button>
-
             <div className="bg-gold-50 border border-gold-200 rounded-xl p-5 text-center">
               <div className="w-14 h-14 bg-gold-100 rounded-full flex items-center justify-center mx-auto mb-3">
                 <svg className="w-7 h-7 text-gold-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">

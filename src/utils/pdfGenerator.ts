@@ -32,6 +32,7 @@ const BANK_INFO = {
 
 const CONTACT = {
   name: "Arah Pulang Studio",
+  phone: "+62 853-8577-5252",
   tagline: "Collaborate post your reels Journey with us",
   instagram: "@arahpulang.studio",
 };
@@ -167,12 +168,12 @@ function drawPageFooters(doc: jsPDF, footerText: string) {
 }
 
 /** Blok bawah: Informasi Pembayaran (kiri) + kontak Arah Pulang (kanan) */
-function drawContactBlock(doc: jsPDF, y: number, continueLabel: string) {
+function drawContactBlock(doc: jsPDF, y: number, continueLabel: string, variant: "invoice" | "receipt") {
   // Blok ini selalu di bagian bawah halaman terakhir
   if (y > CONTACT_BLOCK_TOP - 4) newPage(doc, continueLabel);
 
   const top = CONTACT_BLOCK_TOP;
-  hLine(doc, PAGE.mx, top, RIGHT, C.grey, 0.4);
+  hLine(doc, PAGE.mx, top, RIGHT, C.line, 0.3);
 
   const leftX = PAGE.mx;
   const rightX = PAGE.w / 2 + 6;
@@ -188,15 +189,22 @@ function drawContactBlock(doc: jsPDF, y: number, continueLabel: string) {
   let ry = top + 10;
   font(doc, 11.5, "bold", C.ink);
   doc.text(CONTACT.name, rightX, ry);
-  font(doc, 11, "italic", C.grey);
-  const tagline: string[] = doc.splitTextToSize(CONTACT.tagline, RIGHT - rightX);
-  ry += 7;
-  doc.text(tagline, rightX, ry);
-  ry += tagline.length * 5.5;
-  font(doc, 11, "bold", C.gold);
-  doc.text(`Instagram ${CONTACT.instagram}`, rightX, ry);
+  if (variant === "invoice") {
+    // Invoice: nomor telepon untuk konfirmasi pembayaran
+    font(doc, 11, "normal", C.ink);
+    doc.text(`Telepon: ${CONTACT.phone}`, rightX, (ry += 7));
+  } else {
+    // Receipt: ajakan kolaborasi + Instagram
+    font(doc, 11, "italic", C.grey);
+    const tagline: string[] = doc.splitTextToSize(CONTACT.tagline, RIGHT - rightX);
+    ry += 7;
+    doc.text(tagline, rightX, ry);
+    ry += tagline.length * 5.5;
+    font(doc, 11, "bold", C.gold);
+    doc.text(`Instagram ${CONTACT.instagram}`, rightX, ry);
+  }
 
-  hLine(doc, PAGE.mx, top + CONTACT_BLOCK_H - 2, RIGHT, C.grey, 0.4);
+  hLine(doc, PAGE.mx, top + CONTACT_BLOCK_H - 2, RIGHT, C.line, 0.3);
 }
 
 function drawNote(doc: jsPDF, note: string, startY: number, continueLabel: string): number {
@@ -232,13 +240,13 @@ function drawItemsTable(doc: jsPDF, data: InvoiceData, startY: number, continueL
   const nameW = 82;
 
   const header = (y: number) => {
-    hLine(doc, PAGE.mx, y, RIGHT, C.grey, 0.4);
+    hLine(doc, PAGE.mx, y, RIGHT, C.line, 0.3);
     font(doc, 11.5, "bold", C.ink);
     doc.text("Item", PAGE.mx, y + 7);
     doc.text("Harga", colPrice, y + 7, { align: "right" });
     doc.text("Qty", colQty, y + 7, { align: "center" });
     doc.text("Jumlah", RIGHT, y + 7, { align: "right" });
-    hLine(doc, PAGE.mx, y + 11, RIGHT, C.grey, 0.4);
+    hLine(doc, PAGE.mx, y + 11, RIGHT, C.line, 0.3);
     return y + 11;
   };
 
@@ -283,7 +291,7 @@ function drawInvoiceTotals(doc: jsPDF, data: InvoiceData, startY: number, contin
   y += 7;
   row("Diskon", data.discount > 0 ? `- ${formatRupiah(data.discount)}` : formatRupiah(0));
   y += 4.5;
-  hLine(doc, labelX, y, RIGHT, C.gold, 0.6);
+  hLine(doc, labelX, y, RIGHT, C.gold, 0.4);
   y += 8;
   row("TOTAL", formatRupiah(data.total), { bold: true, color: C.gold, size: 14 });
 
@@ -318,29 +326,29 @@ export function generateInvoicePDF(data: InvoiceData): void {
   const label = "Invoice (lanjutan)";
 
   // Hero
-  heroFont(doc, 50, C.ink);
-  doc.text("Invoice", PAGE.mx - 1, 40);
-  font(doc, 10, "bold", C.gold);
-  doc.text(data.paymentType === "Full Payment" ? "FULL PAYMENT INVOICE" : "DP INVOICE", PAGE.mx, 49);
+  heroFont(doc, 68, C.ink);
+  doc.text("Invoice", PAGE.mx - 1.5, 46);
+  font(doc, 10.5, "bold", C.gold);
+  doc.text(data.paymentType === "Full Payment" ? "FULL PAYMENT INVOICE" : "DP INVOICE", PAGE.mx, 56);
 
   font(doc, 11.5, "normal", C.ink);
-  doc.text(formatTanggal(data.date), RIGHT, 31, { align: "right" });
+  doc.text(formatTanggal(data.date), RIGHT, 36, { align: "right" });
   font(doc, 11.5, "bold", C.ink);
-  doc.text(`No. ${docNo}`, RIGHT, 37.5, { align: "right" });
+  doc.text(`No. ${docNo}`, RIGHT, 43, { align: "right" });
 
-  hLine(doc, PAGE.mx, 57, RIGHT, C.grey, 0.4);
+  hLine(doc, PAGE.mx, 64, RIGHT, C.line, 0.3);
 
   // Tagihan untuk
   font(doc, 11.5, "bold", C.ink);
-  doc.text("Tagihan untuk:", PAGE.mx, 67);
+  doc.text("Tagihan untuk:", PAGE.mx, 74);
   font(doc, 13, "normal", C.ink);
-  doc.text(data.clientName, PAGE.mx, 74.5);
-  hLine(doc, PAGE.mx, 83, RIGHT, C.grey, 0.4);
+  doc.text(data.clientName, PAGE.mx, 81.5);
+  hLine(doc, PAGE.mx, 90, RIGHT, C.line, 0.3);
 
-  let y = drawItemsTable(doc, data, 97, label);
+  let y = drawItemsTable(doc, data, 103, label);
   y = drawInvoiceTotals(doc, data, y + 2, label);
   y = drawNote(doc, data.note, y, label);
-  drawContactBlock(doc, y, label);
+  drawContactBlock(doc, y, label, "invoice");
   drawPageFooters(doc, "Dokumen ini dibuat secara otomatis dan sah tanpa tanda tangan.");
 
   doc.save(docNo + ".pdf");
@@ -478,7 +486,7 @@ export function generateReceiptPDF(data: InvoiceData): void {
   }
 
   y = drawNote(doc, data.note, y, label);
-  drawContactBlock(doc, y, label);
+  drawContactBlock(doc, y, label, "receipt");
 
   if (withTerms) {
     const firstTermsPage = doc.getNumberOfPages() + 1;
@@ -516,7 +524,7 @@ function drawTermsPages(doc: jsPDF) {
   doc.text("Terms & Conditions", left - 0.5, 34);
   font(doc, 10, "bold", C.gold);
   doc.text(TERMS_SUBTITLE, left, 43);
-  hLine(doc, left, 49, RIGHT, C.grey, 0.4);
+  hLine(doc, left, 49, RIGHT, C.line, 0.3);
 
   let y = 58;
 
