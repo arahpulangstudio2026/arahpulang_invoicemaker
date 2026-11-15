@@ -22,6 +22,8 @@ export interface InvoiceData {
   discount: number;
   amountPaid: number;
   previousDP?: number;
+  /** Invoice DP: nominal DP yang harus dibayar (50% dari total) */
+  dpDue?: number;
   subtotal: number;
   total: number;
   remaining: number;
@@ -44,30 +46,110 @@ export const DEFAULT_PRICE_LIST: PriceItem[] = [
   { name: "Add 50 Foto Edit", price: 350000 },
 ];
 
-const STORAGE_KEY = "invoice_price_list";
+/* ===== Daftar harga dari Google Sheets ===== */
 
-export function loadPriceList(): PriceItem[] {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+// Link "Publikasikan ke web" (format CSV) dari Google Sheet "Harga Arah Pulang".
+// Kolom A = Paket, kolom B = Harga. Baris 1 adalah judul kolom.
+export const PRICE_SHEET_CSV_URL =
+  "https://docs.google.com/spreadsheets/d/e/2PACX-1vSgUoyBA5kHKGl4SCF5hAytdY2eyYWwczk5hn1SCKw0YQYCcnGaKW2v-trX8uvdg04x87POPhpHBooa/pub?gid=0&single=true&output=csv";
+
+const CACHE_KEY = "invoice_price_list_sheet_cache";
+
+export type PriceSource = "sheet" | "cache" | "default";
+
+export interface PriceListResult {
+  list: PriceItem[];
+  source: PriceSource;
+  /** Waktu terakhir harga berhasil diambil dari Google Sheet (ms) */
+  fetchedAt?: number;
+}
+
+/** Pecah satu baris CSV, termasuk nilai yang diapit tanda kutip ("Rp2.300.000") */
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
       }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      cells.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  cells.push(cur);
+  return cells.map((c) => c.trim());
+}
+
+/** Ubah isi CSV Google Sheet menjadi daftar harga. Baris yang tidak lengkap dilewati. */
+export function parsePriceCsv(csv: string): PriceItem[] {
+  const lines = csv.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l.trim() !== "");
+  const result: PriceItem[] = [];
+  const seen = new Set<string>();
+  lines.forEach((line, index) => {
+    const [nameRaw = "", priceRaw = ""] = parseCsvLine(line);
+    const name = nameRaw.trim();
+    // Lewati baris judul kolom
+    if (index === 0 && name.toLowerCase() === "paket") return;
+    // "Rp2.300.000" / "2,300,000" / "2300000" / "Rp2.300.000,00" -> 2300000
+    const price = parseInt(priceRaw.replace(/[.,]\d{1,2}\s*$/, "").replace(/\D/g, ""), 10);
+    if (!name || !price || price <= 0) return;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push({ name, price });
+  });
+  return result;
+}
+
+function readCache(): PriceListResult | null {
+  try {
+    const stored = localStorage.getItem(CACHE_KEY);
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    if (Array.isArray(parsed?.list) && parsed.list.length > 0) {
+      return { list: parsed.list, source: "cache", fetchedAt: parsed.fetchedAt };
     }
   } catch {
-    // ignore
+    // abaikan
   }
-  return [...DEFAULT_PRICE_LIST];
+  return null;
 }
 
-export function savePriceList(list: PriceItem[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+/** Harga awal saat aplikasi dibuka: harga terakhir yang tersimpan, atau harga bawaan */
+export function loadInitialPriceList(): PriceListResult {
+  return readCache() ?? { list: [...DEFAULT_PRICE_LIST], source: "default" };
 }
 
-export function resetPriceList(): PriceItem[] {
-  localStorage.removeItem(STORAGE_KEY);
-  return [...DEFAULT_PRICE_LIST];
+/** Ambil harga terbaru dari Google Sheet. Kalau gagal, pakai harga terakhir yang tersimpan. */
+export async function fetchPriceList(): Promise<PriceListResult> {
+  try {
+    const res = await fetch(PRICE_SHEET_CSV_URL, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const list = parsePriceCsv(await res.text());
+    if (list.length === 0) throw new Error("Daftar harga kosong");
+    const fetchedAt = Date.now();
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ list, fetchedAt }));
+    } catch {
+      // abaikan (misalnya mode private)
+    }
+    return { list, source: "sheet", fetchedAt };
+  } catch {
+    return loadInitialPriceList();
+  }
 }
 
 export function getPriceByName(name: string, priceList: PriceItem[]): number | undefined {
@@ -100,6 +182,33 @@ export function generateReceiptNumber(invoiceNumber: string): string {
   return invoiceNumber.replace("INV-", "RCP-");
 }
 
+/** Tanggal hari ini sesuai jam perangkat (WIB di Indonesia), format YYYY-MM-DD */
+export function getTodayDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/** Pecah "YYYY-MM-DD" tanpa konversi zona waktu */
+function splitDate(dateStr: string): { y: number; m: number; d: number } {
+  const [y, m, d] = dateStr.split("-").map((n) => parseInt(n, 10));
+  return { y, m, d };
+}
+
+const BULAN = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+];
+
+/** "2026-11-15" -> "15 November 2026" */
+export function formatTanggal(dateStr: string): string {
+  const { y, m, d } = splitDate(dateStr);
+  if (!y || !m || !d) return dateStr;
+  return `${d} ${BULAN[m - 1]} ${y}`;
+}
+
 export function generateFileName(
   docType: "INV" | "RCP",
   paymentType: PaymentType,
@@ -107,10 +216,10 @@ export function generateFileName(
   dateStr: string
 ): string {
   const payCode = paymentType === "Full Payment" ? "FP" : "DP";
-  const d = new Date(dateStr);
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(-2);
+  const { y, m, d } = splitDate(dateStr);
+  const dd = String(d).padStart(2, "0");
+  const mm = String(m).padStart(2, "0");
+  const yy = String(y).slice(-2);
   const safeName = clientName.replace(/[^a-zA-Z0-9]/g, "");
   return `${docType}${payCode}-${safeName}-${dd}${mm}${yy}`;
 }

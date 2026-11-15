@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import {
   PriceItem,
   InvoiceItem,
@@ -9,10 +9,12 @@ import {
   generateInvoiceNumber,
   generateReceiptNumber,
   getPriceByName,
-  loadPriceList,
-  savePriceList,
-  resetPriceList,
+  loadInitialPriceList,
+  fetchPriceList,
+  PriceListResult,
   generateFileName,
+  getTodayDate,
+  formatTanggal,
 } from "../types/invoice";
 import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
 import logoImg from "../assets/logo-arahpulang.png";
@@ -96,116 +98,59 @@ function QtyStepper({
   );
 }
 
-/* ===== Price List Management Component ===== */
-function PriceListManager({
+/* ===== Daftar Harga (diambil dari Google Sheet, hanya tampilan) ===== */
+function PriceListViewer({
   priceList,
-  onUpdate,
-  onReset,
+  source,
+  fetchedAt,
+  loading,
+  onRefresh,
 }: {
   priceList: PriceItem[];
-  onUpdate: (list: PriceItem[]) => void;
-  onReset: () => void;
+  source: PriceListResult["source"];
+  fetchedAt?: number;
+  loading: boolean;
+  onRefresh: () => void;
 }) {
-  const [editing, setEditing] = useState<PriceItem[]>([]);
-  const [newItem, setNewItem] = useState({ name: "", price: "" });
-  const [showEditor, setShowEditor] = useState(false);
-
-  const startEdit = () => {
-    setEditing(priceList.map((p) => ({ ...p })));
-    setShowEditor(true);
-  };
-
-  const cancelEdit = () => {
-    setEditing([]);
-    setNewItem({ name: "", price: "" });
-    setShowEditor(false);
-  };
-
-  const updateEditItem = (index: number, field: keyof PriceItem, value: string) => {
-    const updated = [...editing];
-    if (field === "price") {
-      const num = parseInt(value.replace(/\D/g, ""), 10) || 0;
-      updated[index] = { ...updated[index], price: num };
-    } else {
-      updated[index] = { ...updated[index], [field]: value };
-    }
-    setEditing(updated);
-  };
-
-  const removeEditItem = (index: number) => {
-    setEditing(editing.filter((_, i) => i !== index));
-  };
-
-  const addEditItem = () => {
-    const name = newItem.name.trim();
-    const price = parseInt(newItem.price.replace(/\D/g, ""), 10) || 0;
-    if (name && price > 0) {
-      setEditing([...editing, { name, price }]);
-      setNewItem({ name: "", price: "" });
-    }
-  };
-
-  const saveEdit = () => {
-    const valid = editing.filter((p) => p.name.trim() !== "" && p.price > 0);
-    if (valid.length > 0) {
-      onUpdate(valid);
-    }
-    setShowEditor(false);
-    setEditing([]);
-  };
+  const waktu = fetchedAt
+    ? new Date(fetchedAt).toLocaleString("id-ID", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
+    : null;
 
   return (
     <div className="space-y-4">
-      {!showEditor && (
-        <>
-          <div className="space-y-2">
-            {priceList.map((p, i) => (
-              <div key={i} className="flex justify-between items-center bg-gold-50 px-4 py-2.5 rounded-lg text-sm border border-gold-100">
-                <span className="text-slate-700 font-medium">{p.name}</span>
-                <span className="text-gold-700 font-semibold">{formatRupiah(p.price)}</span>
-              </div>
-            ))}
+      <div
+        className={`text-xs rounded-lg px-3 py-2 border ${
+          source === "sheet"
+            ? "bg-green-50 border-green-200 text-green-700"
+            : "bg-amber-50 border-amber-200 text-amber-700"
+        }`}
+      >
+        {loading
+          ? "Mengambil harga terbaru dari Google Sheet..."
+          : source === "sheet"
+          ? `Harga terbaru dari Google Sheet${waktu ? ` (diambil ${waktu})` : ""}.`
+          : source === "cache"
+          ? `Tidak bisa terhubung ke Google Sheet. Memakai harga terakhir${waktu ? ` (${waktu})` : ""}.`
+          : "Tidak bisa terhubung ke Google Sheet. Memakai harga bawaan aplikasi."}
+      </div>
+      <div className="space-y-2">
+        {priceList.map((p, i) => (
+          <div key={i} className="flex justify-between items-center bg-gold-50 px-4 py-2.5 rounded-lg text-sm border border-gold-100">
+            <span className="text-slate-700 font-medium">{p.name}</span>
+            <span className="text-gold-700 font-semibold">{formatRupiah(p.price)}</span>
           </div>
-          <div className="flex gap-2">
-            <button onClick={startEdit} className="flex-1 min-h-[44px] py-2.5 bg-gold-600 hover:bg-gold-700 active:bg-gold-800 text-white font-medium rounded-lg text-sm transition-colors">
-              Edit Daftar Harga
-            </button>
-            <button
-              onClick={() => { if (confirm("Reset ke daftar harga default? Semua perubahan akan hilang.")) onReset(); }}
-              className="min-h-[44px] px-4 py-2.5 border border-gold-300 hover:bg-gold-50 active:bg-gold-100 text-gold-700 font-medium rounded-lg text-sm transition-colors"
-            >
-              Reset
-            </button>
-          </div>
-        </>
-      )}
-
-      {showEditor && (
-        <>
-          <div className="space-y-2 max-h-64 overflow-y-auto">
-            {editing.map((p, i) => (
-              <div key={i} className="flex gap-2 items-center">
-                <input type="text" value={p.name} onChange={(e) => updateEditItem(i, "name", e.target.value)}
-                  className="flex-1 min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-400 outline-none" placeholder="Nama paket" />
-                <input type="text" inputMode="numeric" value={p.price || ""} onChange={(e) => updateEditItem(i, "price", e.target.value)}
-                  className="w-36 min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-400 outline-none text-right" placeholder="Harga" />
-                <button onClick={() => removeEditItem(i)} className="min-w-[44px] min-h-[44px] px-2 py-2 text-red-400 hover:text-red-600 hover:bg-red-50 active:bg-red-100 rounded-lg transition-colors">✕</button>
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-2 items-center pt-2 border-t border-gold-200">
-            <input type="text" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })}
-              className="flex-1 min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-400 outline-none" placeholder="Nama paket baru" />
-            <input type="text" inputMode="numeric" value={newItem.price} onChange={(e) => setNewItem({ ...newItem, price: e.target.value })}
-              className="w-36 min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-400 outline-none text-right" placeholder="Harga" />
-            <button onClick={addEditItem} className="min-h-[44px] px-3 py-2 text-gold-700 hover:bg-gold-50 active:bg-gold-100 border border-gold-300 rounded-lg text-sm font-medium transition-colors">+ Tambah</button>
-          </div>
-          <div className="flex gap-2">
-            <button onClick={saveEdit} className="flex-1 min-h-[44px] py-2.5 bg-gold-600 hover:bg-gold-700 active:bg-gold-800 text-white font-medium rounded-lg text-sm transition-colors">Simpan Perubahan</button>
-            <button onClick={cancelEdit} className="min-h-[44px] px-4 py-2.5 border border-slate-300 hover:bg-slate-50 active:bg-slate-100 text-slate-600 font-medium rounded-lg text-sm transition-colors">Batal</button>
-          </div>
-        </>
-      )}
+        ))}
+      </div>
+      <button
+        onClick={onRefresh}
+        disabled={loading}
+        className="w-full min-h-[44px] py-2.5 bg-gold-600 hover:bg-gold-700 active:bg-gold-800 text-white font-medium rounded-lg text-sm transition-colors disabled:opacity-60"
+      >
+        {loading ? "Memuat..." : "Muat Ulang Harga"}
+      </button>
+      <p className="text-xs text-slate-500">
+        Untuk mengubah harga, edit Google Sheet "Harga Arah Pulang". Perubahan muncul di aplikasi dalam beberapa menit.
+      </p>
     </div>
   );
 }
@@ -248,14 +193,11 @@ function NumInput({
   );
 }
 
-const getTodayDate = () => {
-  const now = new Date();
-  return now.toISOString().slice(0, 10);
-};
-
 /* ===== Main Invoice Form ===== */
 export default function InvoiceForm() {
-  const [priceList, setPriceList] = useState<PriceItem[]>(() => loadPriceList());
+  const [priceResult, setPriceResult] = useState<PriceListResult>(() => loadInitialPriceList());
+  const [priceLoading, setPriceLoading] = useState(true);
+  const priceList = priceResult.list;
   const [showPriceManager, setShowPriceManager] = useState(false);
   const [clientName, setClientName] = useState("");
   const [date, setDate] = useState(() => getTodayDate());
@@ -275,7 +217,8 @@ export default function InvoiceForm() {
   const discount = discountStr === "" ? 0 : parseInt(discountStr, 10) || 0;
   const amountPaidRaw = amountPaidStr === "" ? 0 : parseInt(amountPaidStr, 10) || 0;
 
-  const previousDPRaw = previousDPStr === "" ? 0 : parseInt(previousDPStr, 10) || 0;
+  // Kosong = otomatis 50%, diisi 0 = tanpa DP
+  const previousDPRaw = previousDPStr === "" ? null : parseInt(previousDPStr, 10) || 0;
 
   // Subtotal calculation
   const subtotal = useMemo(() => {
@@ -305,7 +248,7 @@ export default function InvoiceForm() {
   const effectiveAmountPaid = amountPaidRaw;
 
   // DP Terbayar: auto 50% of total when field is empty, otherwise use entered value
-  const previousDP = previousDPRaw > 0 ? previousDPRaw : Math.floor(total / 2);
+  const previousDP = previousDPRaw === null ? Math.floor(total / 2) : previousDPRaw;
 
   // Paid calculation:
   // - DP: user input (wajib diisi untuk receipt)
@@ -328,15 +271,17 @@ export default function InvoiceForm() {
     [paymentType, total, dpAuto, previousDP]
   );
 
-  const handlePriceListUpdate = useCallback((list: PriceItem[]) => {
-    setPriceList(list);
-    savePriceList(list);
+  const refreshPrices = useCallback(async () => {
+    setPriceLoading(true);
+    const result = await fetchPriceList();
+    setPriceResult(result);
+    setPriceLoading(false);
   }, []);
 
-  const handlePriceListReset = useCallback(() => {
-    const def = resetPriceList();
-    setPriceList(def);
-  }, []);
+  // Ambil harga terbaru dari Google Sheet setiap kali aplikasi dibuka
+  useEffect(() => {
+    refreshPrices();
+  }, [refreshPrices]);
 
   const addItem = () => setItems([...items, { name: "", qty: 1 }]);
 
@@ -354,62 +299,6 @@ export default function InvoiceForm() {
     setItems(updated);
   };
 
-  const validate = useCallback((): string[] => {
-    const errs: string[] = [];
-    if (!clientName.trim()) errs.push("Nama client wajib diisi.");
-    if (!date) errs.push("Tanggal wajib diisi.");
-    if (resolvedItems.length === 0) errs.push("Minimal 1 item harus dipilih.");
-
-    const invalidItems = items.filter(
-      (item) => item.name !== "" && getPriceByName(item.name, priceList) === undefined
-    );
-    if (invalidItems.length > 0) {
-      errs.push("Item tidak sesuai daftar paket: " + invalidItems.map((i) => i.name).join(", "));
-    }
-
-    if (discount < 0) errs.push("Diskon tidak boleh negatif.");
-    if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
-    if (paymentType === "DP" && effectiveAmountPaid > total) {
-      errs.push("Jumlah dibayar tidak boleh lebih besar dari Total.");
-    }
-    if (paymentType === "DP" && effectiveAmountPaid <= 0) {
-      errs.push("Jumlah dibayar harus lebih dari 0.");
-    }
-    if (paymentType === "Full Payment" && previousDP > total) {
-      errs.push("DP Terbayar tidak boleh lebih besar dari Total.");
-    }
-
-    return errs;
-  }, [clientName, date, resolvedItems, items, priceList, discount, subtotal, effectiveAmountPaid, paymentType, total]);
-
-  const handleGenerate = () => {
-    const validationErrors = validate();
-    setErrors(validationErrors);
-    if (validationErrors.length > 0) return;
-
-    const invNumber = generateInvoiceNumber();
-    const rcpNumber = generateReceiptNumber(invNumber);
-
-    const data: InvoiceData = {
-      invoiceNumber: invNumber,
-      receiptNumber: rcpNumber,
-      clientName: clientName.trim(),
-      date,
-      paymentType,
-      items: resolvedItems,
-      discount,
-      amountPaid: paid,
-      previousDP: paymentType === "Full Payment" ? previousDP : undefined,
-      subtotal,
-      total,
-      remaining,
-      note: note.trim(),
-    };
-
-    setInvoiceData(data);
-    setGenerated(true);
-  };
-
   const invFileName = invoiceData
     ? generateFileName("INV", invoiceData.paymentType, invoiceData.clientName, invoiceData.date) + ".pdf"
     : "Invoice.pdf";
@@ -419,12 +308,6 @@ export default function InvoiceForm() {
 
   const downloadInvoice = () => { if (invoiceData) generateInvoicePDF(invoiceData); };
   const downloadReceipt = () => { if (invoiceData) generateReceiptPDF(invoiceData); };
-  const downloadBoth = () => {
-    if (invoiceData) {
-      generateInvoicePDF(invoiceData);
-      setTimeout(() => generateReceiptPDF(invoiceData), 600);
-    }
-  };
 
   const resetInputFormState = () => {
     setClientName("");
@@ -446,11 +329,21 @@ export default function InvoiceForm() {
     setShowPriceManager(false);
   };
 
+  // Kembali ke form, semua isian tetap ada
+  const backToEdit = () => {
+    setGenerated(false);
+    setGeneratedType(null);
+    setErrors([]);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const resetForm = () => {
+    if (!confirm("Buat dokumen baru? Semua isian sekarang akan dihapus.")) return;
     setGenerated(false);
     setInvoiceData(null);
     setGeneratedType(null);
     resetInputFormState();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const inputCls =
@@ -468,7 +361,7 @@ export default function InvoiceForm() {
           <button
             onClick={() => setShowPriceManager(!showPriceManager)}
             className={`min-w-[44px] min-h-[44px] p-2.5 rounded-xl transition-colors border-2 ${showPriceManager ? "bg-gold-100 border-gold-400 text-gold-700" : "border-gold-200 text-gold-500 hover:bg-gold-50 active:bg-gold-100 hover:border-gold-300"}`}
-            title="Kelola Daftar Harga"
+            title="Lihat Daftar Harga"
           >
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -494,10 +387,16 @@ export default function InvoiceForm() {
               <svg className="w-5 h-5 text-gold-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
               </svg>
-              Kelola Daftar Harga Paket
+              Daftar Harga Paket
             </h2>
-            <p className="text-sm text-slate-500 mb-4">Tambah, ubah, atau hapus paket dan harga. Perubahan disimpan otomatis.</p>
-            <PriceListManager priceList={priceList} onUpdate={handlePriceListUpdate} onReset={handlePriceListReset} />
+            <p className="text-sm text-slate-500 mb-4">Harga diambil otomatis dari Google Sheet.</p>
+            <PriceListViewer
+              priceList={priceList}
+              source={priceResult.source}
+              fetchedAt={priceResult.fetchedAt}
+              loading={priceLoading}
+              onRefresh={refreshPrices}
+            />
           </section>
         )}
 
@@ -672,6 +571,9 @@ export default function InvoiceForm() {
                       placeholder={`Auto 50%: ${formatRupiah(Math.floor(total / 2))}`}
                       className={inputCls}
                     />
+                    <p className="text-xs text-gold-500 mt-1.5">
+                      Kosongkan = otomatis 50%. Isi 0 kalau client bayar lunas tanpa DP.
+                    </p>
                   </div>
                 )}
               </div>
@@ -714,7 +616,9 @@ export default function InvoiceForm() {
                 {paymentType === "Full Payment" && (
                   <div className="flex justify-between text-sm">
                     <span className="text-slate-500">DP Terbayar</span>
-                    <span className="text-gold-600 font-medium">- {formatRupiah(previousDP)}</span>
+                    <span className="text-gold-600 font-medium">
+                      {previousDP > 0 ? `- ${formatRupiah(previousDP)}` : "Tanpa DP"}
+                    </span>
                   </div>
                 )}
                 {/* Sisa Bayar - always visible */}
@@ -788,6 +692,7 @@ export default function InvoiceForm() {
                       discount,
                       amountPaid: 0,
                       previousDP: paymentType === "Full Payment" ? previousDP : undefined,
+                      dpDue: paymentType === "DP" ? dpAuto : undefined,
                       subtotal,
                       total,
                       remaining: invoiceRemaining,
@@ -811,7 +716,7 @@ export default function InvoiceForm() {
                     if (discount < 0) errs.push("Diskon tidak boleh negatif.");
                     if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
                     
-                    // For DP: validate Amount Paid required
+                    // For DP: Jumlah Terbayar wajib diisi
                     // For Full Payment: need previousDP to calculate
                     if (paymentType === "DP") {
                       if (effectiveAmountPaid <= 0) {
@@ -878,7 +783,9 @@ export default function InvoiceForm() {
                 </svg>
               </div>
               <h2 className="text-xl font-bold text-gold-800 mb-1 font-serif">Dokumen Berhasil Dibuat!</h2>
-              <p className="text-gold-600 text-sm">Invoice dan Receipt siap diunduh</p>
+              <p className="text-gold-600 text-sm">
+                {generatedType === "receipt" ? "Receipt siap diunduh" : generatedType === "invoice" ? "Invoice siap diunduh" : "Invoice dan Receipt siap diunduh"}
+              </p>
             </div>
 
             {/* Invoice Preview - Show only if Invoice was generated */}
@@ -895,7 +802,7 @@ export default function InvoiceForm() {
                 <div className="p-5 sm:p-6 space-y-4">
                   <div className="flex flex-wrap justify-between gap-2 text-sm">
                     <div><span className="text-slate-500">Client:</span> <span className="font-medium text-slate-800">{invoiceData.clientName}</span></div>
-                    <div><span className="text-slate-500">Tanggal:</span> <span className="font-medium text-slate-800">{invoiceData.date}</span></div>
+                    <div><span className="text-slate-500">Tanggal:</span> <span className="font-medium text-slate-800">{formatTanggal(invoiceData.date)}</span></div>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
@@ -927,10 +834,28 @@ export default function InvoiceForm() {
                       <span className="text-gold-700">{formatRupiah(invoiceData.total)}</span>
                     </div>
                     {invoiceData.paymentType === "Full Payment" && invoiceData.previousDP !== undefined ? (
+                      invoiceData.previousDP > 0 ? (
+                        <>
+                          <div className="flex justify-between"><span className="text-slate-500">DP Terbayar</span><span className="text-green-600 font-medium">- {formatRupiah(invoiceData.previousDP)}</span></div>
+                          <div className="border-t border-gold-200 pt-2 flex justify-between font-bold">
+                            <span className="text-slate-800">Sisa Bayar (Pelunasan)</span>
+                            <span className="text-red-500">{formatRupiah(invoiceData.remaining)}</span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex justify-between"><span className="text-slate-500">DP</span><span className="text-slate-500 font-medium">Tanpa DP</span></div>
+                          <div className="border-t border-gold-200 pt-2 flex justify-between font-bold">
+                            <span className="text-slate-800">Jumlah Harus Dibayar</span>
+                            <span className="text-red-500">{formatRupiah(invoiceData.remaining)}</span>
+                          </div>
+                        </>
+                      )
+                    ) : invoiceData.dpDue !== undefined ? (
                       <>
-                        <div className="flex justify-between"><span className="text-slate-500">DP Terbayar</span><span className="text-green-600 font-medium">- {formatRupiah(invoiceData.previousDP)}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">DP yang harus dibayar (50%)</span><span className="text-green-600 font-medium">{formatRupiah(invoiceData.dpDue)}</span></div>
                         <div className="border-t border-gold-200 pt-2 flex justify-between font-bold">
-                          <span className="text-slate-800">Sisa Bayar (Pelunasan)</span>
+                          <span className="text-slate-800">Sisa setelah DP</span>
                           <span className="text-red-500">{formatRupiah(invoiceData.remaining)}</span>
                         </div>
                       </>
@@ -969,7 +894,7 @@ export default function InvoiceForm() {
                   </div>
                   <div className="bg-gold-50 rounded-lg p-4 space-y-3 text-sm border border-gold-100">
                     <div className="flex justify-between"><span className="text-slate-500">Total Transaksi</span><span className="font-bold text-slate-800">{formatRupiah(invoiceData.total)}</span></div>
-                    {invoiceData.paymentType === "Full Payment" && invoiceData.previousDP !== undefined ? (
+                    {invoiceData.paymentType === "Full Payment" && invoiceData.previousDP !== undefined && invoiceData.previousDP > 0 ? (
                       <>
                         <div className="border-t border-gold-200 pt-2 flex justify-between"><span className="text-slate-500">DP Terbayar</span><span className="text-green-600 font-bold">- {formatRupiah(invoiceData.previousDP)}</span></div>
                         <div className="border-t border-gold-200 pt-2 flex justify-between"><span className="text-slate-500">Pelunasan</span><span className="text-green-600 font-bold">{formatRupiah(invoiceData.amountPaid)}</span></div>
@@ -1000,6 +925,12 @@ export default function InvoiceForm() {
               </div>
             )}
 
+            {invoiceData && generatedType === "receipt" && invoiceData.paymentType === "DP" && (
+              <p className="text-xs text-center text-slate-500">
+                PDF Receipt DP sudah termasuk halaman Terms &amp; Conditions.
+              </p>
+            )}
+
             {/* Download Buttons - Show based on what was generated */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(generatedType === "invoice" || generatedType === "both") && (
@@ -1023,9 +954,14 @@ export default function InvoiceForm() {
               <p className="font-mono text-gold-800">{rcpFileName}</p>
             </div>
 
-            <button onClick={resetForm} className="w-full py-3 border-2 border-gold-300 hover:border-gold-400 text-gold-700 font-semibold rounded-xl transition-colors">
-              Buat Dokumen Baru
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button onClick={backToEdit} className="w-full min-h-[44px] py-3 border-2 border-gold-300 hover:border-gold-400 hover:bg-gold-50 text-gold-700 font-semibold rounded-xl transition-colors">
+                ← Kembali &amp; Edit
+              </button>
+              <button onClick={resetForm} className="w-full min-h-[44px] py-3 border-2 border-red-200 hover:bg-red-50 text-red-600 font-semibold rounded-xl transition-colors">
+                Buat Dokumen Baru
+              </button>
+            </div>
           </div>
         )}
       </main>

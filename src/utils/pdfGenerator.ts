@@ -1,6 +1,7 @@
 import jsPDF from "jspdf";
-import { InvoiceData, formatRupiah, generateFileName } from "../types/invoice";
+import { InvoiceData, formatRupiah, formatTanggal, generateFileName } from "../types/invoice";
 import { LOGO_BASE64 } from "./logoData";
+import { TERMS_INTRO, TERMS_SECTIONS, TERMS_SUBTITLE, TERMS_TITLE } from "./termsContent";
 
 type RGB = [number, number, number];
 
@@ -56,6 +57,25 @@ const PAGE = {
   marginX: 16,
   marginY: 12,
 };
+
+/** Batas bawah area isi (di atas garis footer) */
+const CONTENT_BOTTOM = PAGE.height - PAGE.marginY - 8 - 8;
+/** Posisi awal isi di halaman lanjutan */
+const CONTINUE_TOP = 26;
+
+/**
+ * Kalau sisa ruang di halaman tidak cukup untuk `needed` mm,
+ * buat halaman baru dan kembalikan posisi awal isi di halaman itu.
+ */
+function ensureSpace(doc: jsPDF, y: number, needed: number, theme: DocumentTheme, label: string): number {
+  if (y + needed <= CONTENT_BOTTOM) return y;
+  doc.addPage();
+  drawRect(doc, 0, 0, PAGE.width, 2, theme.primary);
+  setText(doc, 9, "bold", theme.muted);
+  doc.text(label, PAGE.marginX, 13);
+  drawLine(doc, PAGE.marginX, 17, PAGE.width - PAGE.marginX, theme.border, 0.6);
+  return CONTINUE_TOP;
+}
 
 function setText(doc: jsPDF, size: number, style: "normal" | "bold" | "italic", color: RGB) {
   doc.setFont("helvetica", style);
@@ -136,7 +156,7 @@ function drawClientInfoBlock(
   doc.text(clientName, PAGE.marginX, startY + 7);
 
   setText(doc, 11, "normal", COLORS.dark);
-  doc.text(date, PAGE.width - PAGE.marginX - 42, startY + 7);
+  doc.text(formatTanggal(date), PAGE.width - PAGE.marginX - 42, startY + 7);
 
   drawLine(doc, PAGE.marginX, startY + 12, PAGE.width - PAGE.marginX, theme.border, 0.8);
 
@@ -145,31 +165,42 @@ function drawClientInfoBlock(
 
 function drawInvoiceItemsTable(doc: jsPDF, data: InvoiceData, theme: DocumentTheme, startY: number) {
   const contentW = PAGE.width - PAGE.marginX * 2;
-  let y = startY;
+  const label = `${theme.title} (lanjutan)`;
 
-  drawRect(doc, PAGE.marginX, y, contentW, 10, theme.primary);
-  setText(doc, 9, "bold", COLORS.white);
-  doc.text("No", PAGE.marginX + 4, y + 6.4);
-  doc.text("Item", PAGE.marginX + 16, y + 6.4);
-  doc.text("Qty", PAGE.marginX + 98, y + 6.4);
-  doc.text("Harga", PAGE.marginX + 113, y + 6.4);
-  doc.text("Subtotal", PAGE.width - PAGE.marginX - 4, y + 6.4, { align: "right" });
+  const drawHeader = (y: number) => {
+    drawRect(doc, PAGE.marginX, y, contentW, 10, theme.primary);
+    setText(doc, 9, "bold", COLORS.white);
+    doc.text("No", PAGE.marginX + 4, y + 6.4);
+    doc.text("Item", PAGE.marginX + 16, y + 6.4);
+    doc.text("Qty", PAGE.marginX + 98, y + 6.4);
+    doc.text("Harga", PAGE.marginX + 113, y + 6.4);
+    doc.text("Subtotal", PAGE.width - PAGE.marginX - 4, y + 6.4, { align: "right" });
+    return y + 10;
+  };
 
-  y += 10;
+  let y = ensureSpace(doc, startY, 20, theme, label);
+  y = drawHeader(y);
 
   data.items.forEach((item, index) => {
+    setText(doc, 9.5, "normal", COLORS.dark);
+    const nameLines: string[] = doc.splitTextToSize(item.name, 78);
+    const rowH = Math.max(8.7, nameLines.length * 4.4 + 4.3);
+
+    const newY = ensureSpace(doc, y, rowH, theme, label);
+    if (newY !== y) y = drawHeader(newY);
+
     if (index % 2 === 0) {
-      drawRect(doc, PAGE.marginX, y, contentW, 8.7, theme.soft);
+      drawRect(doc, PAGE.marginX, y, contentW, rowH, theme.soft);
     }
 
     setText(doc, 9.5, "normal", COLORS.dark);
     doc.text(String(index + 1), PAGE.marginX + 4, y + 5.8);
-    doc.text(item.name, PAGE.marginX + 16, y + 5.8);
+    doc.text(nameLines, PAGE.marginX + 16, y + 5.8);
     doc.text(String(item.qty), PAGE.marginX + 100, y + 5.8);
     doc.text(formatRupiah(item.price), PAGE.marginX + 113, y + 5.8);
     doc.text(formatRupiah(item.subtotal), PAGE.width - PAGE.marginX - 4, y + 5.8, { align: "right" });
 
-    y += 8.7;
+    y += rowH;
   });
 
   drawLine(doc, PAGE.marginX, y + 1.5, PAGE.width - PAGE.marginX, theme.border, 0.8);
@@ -181,10 +212,13 @@ function drawSummaryCard(doc: jsPDF, data: InvoiceData, theme: DocumentTheme, st
   const cardW = 84;
   const x = PAGE.width - PAGE.marginX - cardW;
   const valueX = PAGE.width - PAGE.marginX - 4;
-  let y = startY;
 
   const isFullPayment = data.paymentType === "Full Payment" && data.previousDP !== undefined;
-  const cardH = isFullPayment ? 48 : 45;
+  const hasPreviousDP = isFullPayment && (data.previousDP ?? 0) > 0;
+  const cardH = 48;
+
+  let y = ensureSpace(doc, startY, cardH, theme, `${theme.title} (lanjutan)`);
+  const top = y;
   drawRect(doc, x, y - 4.5, cardW, cardH, theme.soft);
 
   setText(doc, 10, "normal", COLORS.medium);
@@ -207,41 +241,49 @@ function drawSummaryCard(doc: jsPDF, data: InvoiceData, theme: DocumentTheme, st
   setText(doc, 14, "bold", theme.primary);
   doc.text(formatRupiah(data.total), valueX, y, { align: "right" });
 
-  if (isFullPayment) {
-    y += 8;
+  const row = (label: string, value: string, color: RGB) => {
     setText(doc, 10, "normal", COLORS.medium);
-    doc.text("DP Terbayar", x + 4, y);
-    setText(doc, 10.5, "bold", COLORS.success);
-    doc.text(`- ${formatRupiah(data.previousDP!)}`, valueX, y, { align: "right" });
+    doc.text(label, x + 4, y);
+    setText(doc, 10.5, "bold", color);
+    doc.text(value, valueX, y, { align: "right" });
+  };
 
+  if (isFullPayment && hasPreviousDP) {
+    y += 8;
+    row("DP Terbayar", `- ${formatRupiah(data.previousDP!)}`, COLORS.success);
     y += 7;
-    setText(doc, 10, "normal", COLORS.medium);
-    doc.text("Sisa Bayar (Pelunasan)", x + 4, y);
-    setText(doc, 10.5, "bold", COLORS.danger);
-    doc.text(formatRupiah(data.remaining), valueX, y, { align: "right" });
+    row("Sisa Bayar (Pelunasan)", formatRupiah(data.remaining), COLORS.danger);
+  } else if (isFullPayment) {
+    // Full Payment tanpa DP: seluruh total dibayar sekaligus
+    y += 8;
+    row("Tanpa DP", "-", COLORS.medium);
+    y += 7;
+    row("Jumlah Harus Dibayar", formatRupiah(data.remaining), COLORS.danger);
+  } else if (data.dpDue !== undefined) {
+    // Invoice DP: tagihan DP 50% dan sisa setelah DP
+    y += 8;
+    row("DP yang harus dibayar (50%)", formatRupiah(data.dpDue), COLORS.success);
+    y += 7;
+    row("Sisa setelah DP", formatRupiah(data.remaining), COLORS.danger);
   } else {
     y += 8;
-    setText(doc, 10, "normal", COLORS.medium);
-    doc.text("Jumlah Terbayar", x + 4, y);
-    setText(doc, 10.5, "bold", COLORS.success);
-    doc.text(formatRupiah(data.amountPaid), valueX, y, { align: "right" });
-
+    row("Jumlah Terbayar", formatRupiah(data.amountPaid), COLORS.success);
     y += 7;
-    setText(doc, 10, "normal", COLORS.medium);
-    doc.text("Sisa", x + 4, y);
-    setText(doc, 10.5, "bold", data.remaining > 0 ? COLORS.danger : COLORS.success);
-    doc.text(formatRupiah(data.remaining), valueX, y, { align: "right" });
+    row("Sisa", formatRupiah(data.remaining), data.remaining > 0 ? COLORS.danger : COLORS.success);
   }
 
-  return startY + (isFullPayment ? 51 : 48);
+  return top + cardH + 3;
 }
 
 function drawReceiptHighlight(doc: jsPDF, data: InvoiceData, theme: DocumentTheme, startY: number) {
   const boxW = PAGE.width - PAGE.marginX * 2;
-  let y = startY;
 
   const isFullPayment = data.paymentType === "Full Payment" && data.previousDP !== undefined;
-  const boxH = isFullPayment ? 50 : 38;
+  const hasPreviousDP = isFullPayment && (data.previousDP ?? 0) > 0;
+  const boxH = hasPreviousDP ? 64 : 48;
+
+  let y = ensureSpace(doc, startY, boxH, theme, `${theme.title} (lanjutan)`);
+  const top = y;
   drawRect(doc, PAGE.marginX, y - 4.5, boxW, boxH, theme.soft);
 
   const leftX = PAGE.marginX + 7;
@@ -255,7 +297,7 @@ function drawReceiptHighlight(doc: jsPDF, data: InvoiceData, theme: DocumentThem
   y += 9;
   drawLine(doc, leftX, y, rightX, theme.border, 0.6);
 
-  if (isFullPayment) {
+  if (hasPreviousDP) {
     y += 7;
     setText(doc, 11, "normal", COLORS.medium);
     doc.text("DP Terbayar", leftX, y);
@@ -308,36 +350,45 @@ function drawReceiptHighlight(doc: jsPDF, data: InvoiceData, theme: DocumentThem
     doc.text(data.remaining > 0 ? "Sebagian Dibayar (DP)" : "Lunas", rightX, y, { align: "right" });
   }
 
-  return startY + (isFullPayment ? 54 : 42);
+  return top + boxH + 2;
 }
 
 function drawSimpleItemsList(doc: jsPDF, data: InvoiceData, theme: DocumentTheme, startY: number) {
   const contentW = PAGE.width - PAGE.marginX * 2;
-  let y = startY;
+  const label = `${theme.title} (lanjutan)`;
 
+  const drawHeader = (y: number) => {
+    drawRect(doc, PAGE.marginX, y, contentW, 9, theme.primary);
+    setText(doc, 9, "bold", COLORS.white);
+    doc.text("Item", PAGE.marginX + 4, y + 5.8);
+    doc.text("Qty", PAGE.marginX + 100, y + 5.8);
+    doc.text("Subtotal", PAGE.width - PAGE.marginX - 4, y + 5.8, { align: "right" });
+    return y + 9;
+  };
+
+  let y = ensureSpace(doc, startY, 25, theme, label);
   setText(doc, 10.5, "bold", theme.primary);
   doc.text("Rincian Item", PAGE.marginX, y);
-
-  y += 4;
-  drawRect(doc, PAGE.marginX, y, contentW, 9, theme.primary);
-  setText(doc, 9, "bold", COLORS.white);
-  doc.text("Item", PAGE.marginX + 4, y + 5.8);
-  doc.text("Qty", PAGE.marginX + 100, y + 5.8);
-  doc.text("Subtotal", PAGE.width - PAGE.marginX - 4, y + 5.8, { align: "right" });
-
-  y += 9;
+  y = drawHeader(y + 4);
 
   data.items.forEach((item, index) => {
+    setText(doc, 9.5, "normal", COLORS.dark);
+    const nameLines: string[] = doc.splitTextToSize(item.name, 90);
+    const rowH = Math.max(8, nameLines.length * 4.4 + 3.6);
+
+    const newY = ensureSpace(doc, y, rowH, theme, label);
+    if (newY !== y) y = drawHeader(newY);
+
     if (index % 2 === 0) {
-      drawRect(doc, PAGE.marginX, y, contentW, 8, theme.soft);
+      drawRect(doc, PAGE.marginX, y, contentW, rowH, theme.soft);
     }
 
     setText(doc, 9.5, "normal", COLORS.dark);
-    doc.text(item.name, PAGE.marginX + 4, y + 5.4);
+    doc.text(nameLines, PAGE.marginX + 4, y + 5.4);
     doc.text(String(item.qty), PAGE.marginX + 102, y + 5.4);
     doc.text(formatRupiah(item.subtotal), PAGE.width - PAGE.marginX - 4, y + 5.4, { align: "right" });
 
-    y += 8;
+    y += rowH;
   });
 
   drawLine(doc, PAGE.marginX, y + 1.5, PAGE.width - PAGE.marginX, theme.border, 0.8);
@@ -346,7 +397,8 @@ function drawSimpleItemsList(doc: jsPDF, data: InvoiceData, theme: DocumentTheme
 }
 
 function drawPaymentAndNote(doc: jsPDF, data: InvoiceData, theme: DocumentTheme, startY: number) {
-  let y = startY;
+  const label = `${theme.title} (lanjutan)`;
+  let y = ensureSpace(doc, startY, 24, theme, label);
 
   setText(doc, 10.5, "bold", theme.primary);
   doc.text("Informasi Pembayaran", PAGE.marginX, y);
@@ -361,6 +413,8 @@ function drawPaymentAndNote(doc: jsPDF, data: InvoiceData, theme: DocumentTheme,
 
   if (data.note) {
     y += 8;
+    // Judul "Catatan" + minimal 2 baris harus muat di halaman yang sama
+    y = ensureSpace(doc, y, 22, theme, label);
     drawLine(doc, PAGE.marginX, y, PAGE.width - PAGE.marginX, theme.border, 0.6);
     y += 6;
 
@@ -368,33 +422,149 @@ function drawPaymentAndNote(doc: jsPDF, data: InvoiceData, theme: DocumentTheme,
     doc.text("Catatan", PAGE.marginX, y);
 
     y += 5;
-    setText(doc, 9.5, "normal", COLORS.medium);
     const maxWidth = PAGE.width - PAGE.marginX * 2;
-    const lines = doc.splitTextToSize(data.note, maxWidth);
+    setText(doc, 9.5, "normal", COLORS.medium);
+    const lines: string[] = doc.splitTextToSize(data.note, maxWidth);
 
-    lines.slice(0, 6).forEach((line: string) => {
-      if (y <= PAGE.height - 26) {
-        doc.text(line, PAGE.marginX, y);
-        y += 4.6;
+    // Semua baris dicetak; kalau halaman penuh, lanjut ke halaman berikutnya
+    lines.forEach((line) => {
+      const newY = ensureSpace(doc, y, 4.6, theme, label);
+      if (newY !== y) {
+        y = newY;
+        setText(doc, 10.5, "bold", theme.primary);
+        doc.text("Catatan (lanjutan)", PAGE.marginX, y);
+        y += 5;
       }
+      setText(doc, 9.5, "normal", COLORS.medium);
+      doc.text(line, PAGE.marginX, y);
+      y += 4.6;
     });
   }
 
   return y;
 }
 
+/** Halaman Terms & Conditions (dicetak di belakang Receipt DP) */
+function drawTermsPages(doc: jsPDF) {
+  const theme = INVOICE_THEME; // warna emas
+  const left = PAGE.marginX + 2;
+  const right = PAGE.width - PAGE.marginX - 2;
+  const width = right - left;
+  const lineH = 4.6;
+  const label = "TERMS & CONDITIONS (lanjutan)";
+
+  doc.addPage();
+  drawRect(doc, 0, 0, PAGE.width, 2, theme.primary);
+  let y = 22;
+
+  doc.setFont("times", "bold");
+  doc.setFontSize(20);
+  doc.setTextColor(...theme.primary);
+  doc.text(TERMS_TITLE, PAGE.width / 2, y, { align: "center" });
+
+  y += 12;
+  doc.setFontSize(11.5);
+  doc.setTextColor(...theme.muted);
+  doc.text(TERMS_SUBTITLE, left, y);
+
+  const writeLines = (text: string, x: number, w: number, style: "normal" | "bold", size: number, color: RGB) => {
+    doc.setFont("times", style);
+    doc.setFontSize(size);
+    const lines: string[] = doc.splitTextToSize(text, w);
+    lines.forEach((line) => {
+      const newY = ensureSpace(doc, y, lineH, theme, label);
+      if (newY !== y) y = newY + 2;
+      doc.setFont("times", style);
+      doc.setFontSize(size);
+      doc.setTextColor(...color);
+      doc.text(line, x, y);
+      y += lineH;
+    });
+  };
+
+  y += 7;
+  writeLines(TERMS_INTRO, left, width, "normal", 10.5, COLORS.dark);
+  y += 2;
+  drawLine(doc, left, y, right, theme.border, 0.7);
+
+  TERMS_SECTIONS.forEach((section) => {
+    y += 8;
+    // Judul pasal tidak boleh sendirian di bawah halaman
+    const newY = ensureSpace(doc, y, 16, theme, label);
+    if (newY !== y) y = newY + 4;
+    doc.setFont("times", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(...theme.muted);
+    doc.text(section.title, left, y);
+    y += 7;
+
+    if (section.intro) {
+      writeLines(section.intro, left + 4, width - 4, "normal", 10.5, COLORS.dark);
+      y += 1;
+    }
+
+    section.items?.forEach((item, i) => {
+      const startY = ensureSpace(doc, y, lineH, theme, label);
+      if (startY !== y) y = startY + 2;
+      doc.setFont("times", "normal");
+      doc.setFontSize(10.5);
+      doc.setTextColor(...COLORS.dark);
+      doc.text(`${i + 1}.`, left + 4, y);
+      writeLines(item.text, left + 10, width - 10, "normal", 10.5, COLORS.dark);
+
+      item.sub?.forEach((sub) => {
+        const subY = ensureSpace(doc, y, lineH, theme, label);
+        if (subY !== y) y = subY + 2;
+        doc.setFont("times", "normal");
+        doc.setFontSize(10.5);
+        doc.setTextColor(...theme.primary);
+        doc.text("\u2022", left + 15, y);
+        writeLines(sub, left + 19, width - 19, "normal", 10.5, COLORS.dark);
+      });
+
+      if (item.after) {
+        writeLines(item.after, left + 10, width - 10, "normal", 10.5, COLORS.dark);
+      }
+      y += 0.8;
+    });
+
+    section.bullets?.forEach((b) => {
+      const bY = ensureSpace(doc, y, lineH, theme, label);
+      if (bY !== y) y = bY + 2;
+      doc.setFont("times", "normal");
+      doc.setFontSize(10.5);
+      doc.setTextColor(...theme.primary);
+      doc.text("\u2022", left + 8, y);
+      writeLines(b, left + 12, width - 12, "normal", 10.5, COLORS.dark);
+    });
+
+    y += 2;
+    drawLine(doc, left, y, right, theme.border, 0.5);
+  });
+}
+
 function drawFooter(doc: jsPDF, theme: DocumentTheme) {
   const y = PAGE.height - PAGE.marginY - 8;
+  const pageCount = doc.getNumberOfPages();
 
-  drawRect(doc, 0, y - 3, PAGE.width, 1, theme.primary);
+  for (let page = 1; page <= pageCount; page++) {
+    doc.setPage(page);
 
-  setText(doc, 8, "italic", COLORS.medium);
-  doc.text(theme.footerText, PAGE.width / 2, y + 2, { align: "center" });
+    drawRect(doc, 0, y - 3, PAGE.width, 1, theme.primary);
 
-  setText(doc, 7.5, "normal", theme.muted);
-  doc.text("Arah Pulang — Videography & Photography Umroh", PAGE.width / 2, y + 6, {
-    align: "center",
-  });
+    setText(doc, 8, "italic", COLORS.medium);
+    doc.text(theme.footerText, PAGE.width / 2, y + 2, { align: "center" });
+
+    setText(doc, 7.5, "normal", theme.muted);
+    doc.text("Arah Pulang — Videography & Photography Umroh", PAGE.width / 2, y + 6, {
+      align: "center",
+    });
+
+    if (pageCount > 1) {
+      setText(doc, 7.5, "normal", COLORS.medium);
+      doc.text(`Halaman ${page} dari ${pageCount}`, PAGE.width - PAGE.marginX, y + 6, { align: "right" });
+    }
+  }
 }
 
 export function generateInvoicePDF(data: InvoiceData): void {
@@ -425,6 +595,12 @@ export function generateReceiptPDF(data: InvoiceData): void {
   y = drawReceiptHighlight(doc, data, RECEIPT_THEME, y);
   y = drawSimpleItemsList(doc, data, RECEIPT_THEME, y + 3);
   drawPaymentAndNote(doc, data, RECEIPT_THEME, y + 2);
+
+  // Terms & Conditions hanya untuk Receipt DP
+  if (data.paymentType === "DP") {
+    drawTermsPages(doc);
+  }
+
   drawFooter(doc, RECEIPT_THEME);
 
   const filename = generateFileName("RCP", data.paymentType, data.clientName, data.date) + ".pdf";
