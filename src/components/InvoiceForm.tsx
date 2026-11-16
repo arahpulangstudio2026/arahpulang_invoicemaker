@@ -17,6 +17,9 @@ import {
   formatTanggal,
 } from "../types/invoice";
 import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
+import { sendLogFinance, isAddOn, joinItems, JenisDokumen } from "../utils/logFinance";
+
+const ADMIN_NAME_KEY = "invoice_admin_name";
 import logoImg from "../assets/logo-arahpulang.png";
 
 interface FormItem {
@@ -207,6 +210,18 @@ export default function InvoiceForm() {
   const [discountStr, setDiscountStr] = useState("");
   const [amountPaidStr, setAmountPaidStr] = useState("");
   const [note, setNote] = useState("");
+  const [bookingDate, setBookingDate] = useState(() => getTodayDate());
+  const [adminName, setAdminName] = useState(() => {
+    try {
+      return localStorage.getItem(ADMIN_NAME_KEY) || "";
+    } catch {
+      return "";
+    }
+  });
+  // Pop-up "Kirim ke Log Finance?" → dokumen mana yang akan di-download
+  const [confirmDoc, setConfirmDoc] = useState<"invoice" | "receipt" | null>(null);
+  const [sendingLog, setSendingLog] = useState(false);
+  const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [generated, setGenerated] = useState(false);
   const [invoiceData, setInvoiceData] = useState<InvoiceData | null>(null);
@@ -309,9 +324,70 @@ export default function InvoiceForm() {
   const downloadInvoice = () => { if (invoiceData) generateInvoicePDF(invoiceData); };
   const downloadReceipt = () => { if (invoiceData) generateReceiptPDF(invoiceData); };
 
+  // Simpan nama admin di perangkat, supaya tidak perlu diketik ulang
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADMIN_NAME_KEY, adminName);
+    } catch {
+      // abaikan
+    }
+  }, [adminName]);
+
+  const showToast = (text: string, ok: boolean) => {
+    setToast({ text, ok });
+    setTimeout(() => setToast(null), ok ? 3000 : 8000);
+  };
+
+  // Klik "Ya, Kirim" di pop-up: kirim ke Log Finance, lalu download PDF
+  const confirmSendAndDownload = async () => {
+    if (!invoiceData || !confirmDoc) return;
+    const docKind = confirmDoc;
+    const jenisDokumen = `${docKind === "invoice" ? "INVOICE" : "RECEIPT"}-${
+      invoiceData.paymentType === "DP" ? "DP" : "FP"
+    }` as JenisDokumen;
+
+    // Nominal di dokumen ini
+    let nominalDokumen = invoiceData.amountPaid;
+    if (docKind === "invoice") {
+      nominalDokumen =
+        invoiceData.paymentType === "DP"
+          ? invoiceData.dpDue ?? 0
+          : Math.max(0, invoiceData.total - (invoiceData.previousDP ?? 0));
+    }
+
+    setSendingLog(true);
+    const result = await sendLogFinance({
+      jenisDokumen,
+      tanggalDokumen: invoiceData.date,
+      namaKlien: invoiceData.clientName,
+      paket: joinItems(invoiceData.items.filter((it) => !isAddOn(it.name))),
+      addOn: joinItems(invoiceData.items.filter((it) => isAddOn(it.name))),
+      tanggalBooking: bookingDate,
+      hargaAwal: invoiceData.subtotal,
+      diskon: invoiceData.discount,
+      hargaAkhir: invoiceData.total,
+      nominalDokumen,
+      sisaTagihan: invoiceData.remaining,
+      catatan: invoiceData.note,
+      dibuatOleh: adminName.trim(),
+    });
+    setSendingLog(false);
+    setConfirmDoc(null);
+
+    if (result.ok) {
+      showToast("✅ Tercatat di Log Finance", true);
+    } else {
+      console.error("Log Finance gagal:", result.error);
+      showToast("⚠️ Log gagal terkirim, konfirmasi ke Finance", false);
+    }
+    if (docKind === "invoice") downloadInvoice();
+    else downloadReceipt();
+  };
+
   const resetInputFormState = () => {
     setClientName("");
     setDate(getTodayDate());
+    setBookingDate(getTodayDate());
     setPaymentType("DP");
     setItems([{ name: "", qty: 1 }]);
     setDiscountStr("");
@@ -436,6 +512,22 @@ export default function InvoiceForm() {
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">Tanggal</label>
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={dateInputCls} />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Tanggal Booking</label>
+                  <input type="date" value={bookingDate} onChange={(e) => setBookingDate(e.target.value)} className={dateInputCls} />
+                  <p className="text-xs text-slate-400 mt-1">Untuk Log Finance, tidak tampil di PDF</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Nama Admin</label>
+                  <input
+                    type="text"
+                    value={adminName}
+                    onChange={(e) => setAdminName(e.target.value)}
+                    placeholder="Nama pembuat dokumen"
+                    className={inputCls}
+                  />
+                  <p className="text-xs text-slate-400 mt-1">Tersimpan otomatis di perangkat ini</p>
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">Jenis Pembayaran</label>
@@ -659,6 +751,8 @@ export default function InvoiceForm() {
                     const errs: string[] = [];
                     if (!clientName.trim()) errs.push("Nama client wajib diisi.");
                     if (!date) errs.push("Tanggal wajib diisi.");
+                    if (!bookingDate) errs.push("Tanggal Booking wajib diisi.");
+                    if (!adminName.trim()) errs.push("Nama Admin wajib diisi.");
                     if (resolvedItems.length === 0) errs.push("Minimal 1 item harus dipilih.");
                     if (discount < 0) errs.push("Diskon tidak boleh negatif.");
                     if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
@@ -712,6 +806,8 @@ export default function InvoiceForm() {
                     const errs: string[] = [];
                     if (!clientName.trim()) errs.push("Nama client wajib diisi.");
                     if (!date) errs.push("Tanggal wajib diisi.");
+                    if (!bookingDate) errs.push("Tanggal Booking wajib diisi.");
+                    if (!adminName.trim()) errs.push("Nama Admin wajib diisi.");
                     if (resolvedItems.length === 0) errs.push("Minimal 1 item harus dipilih.");
                     if (discount < 0) errs.push("Diskon tidak boleh negatif.");
                     if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
@@ -934,13 +1030,13 @@ export default function InvoiceForm() {
             {/* Download Buttons - Show based on what was generated */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(generatedType === "invoice" || generatedType === "both") && (
-                <button onClick={downloadInvoice} className="flex items-center justify-center gap-2 py-3 bg-gold-600 hover:bg-gold-700 text-white font-semibold rounded-xl transition-colors">
+                <button onClick={() => setConfirmDoc("invoice")} className="flex items-center justify-center gap-2 py-3 bg-gold-600 hover:bg-gold-700 text-white font-semibold rounded-xl transition-colors">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                   Invoice.pdf
                 </button>
               )}
               {(generatedType === "receipt" || generatedType === "both") && (
-                <button onClick={downloadReceipt} className="flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition-colors">
+                <button onClick={() => setConfirmDoc("receipt")} className="flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition-colors">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                   Receipt.pdf
                 </button>
@@ -962,6 +1058,45 @@ export default function InvoiceForm() {
                 Buat Dokumen Baru
               </button>
             </div>
+          </div>
+        )}
+
+        {/* ===== Pop-up: Kirim ke Log Finance? ===== */}
+        {confirmDoc && (
+          <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center">
+              <h3 className="text-lg font-bold text-slate-800 mb-2">Kirim ke Log Finance?</h3>
+              <p className="text-sm text-slate-500 mb-6">Pastikan data sudah benar sebelum dikirim.</p>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={sendingLog}
+                  onClick={() => setConfirmDoc(null)}
+                  className="min-h-[44px] py-3 rounded-xl border-2 border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={sendingLog}
+                  onClick={confirmSendAndDownload}
+                  className="min-h-[44px] py-3 rounded-xl bg-gold-600 hover:bg-gold-700 text-white font-semibold disabled:opacity-60 disabled:cursor-wait"
+                >
+                  {sendingLog ? "Mengirim..." : "Ya, Kirim"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===== Notifikasi Log Finance ===== */}
+        {toast && (
+          <div
+            className={`fixed left-1/2 -translate-x-1/2 bottom-6 z-50 px-5 py-3 rounded-xl text-white text-sm font-medium shadow-lg ${
+              toast.ok ? "bg-green-700" : "bg-red-700"
+            }`}
+          >
+            {toast.text}
           </div>
         )}
       </main>
