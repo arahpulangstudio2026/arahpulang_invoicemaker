@@ -38,7 +38,7 @@ export const TERMS_SECTIONS: TermsSection[] = [
   {
     title: "2. ISI PAKET",
     intro:
-      "Isi paket Single, Couple, Family, dan Big Family adalah sama; yang membedakan hanya harga. Jumlah Raw bersifat target dan menyesuaikan kondisi lapangan.",
+      "Isi utama dari paket Single, Couple, Family, dan Big Family adalah sama; yang membedakan adalah jumlah peserta, harga dan kuantitas bergantung pada variasi yang diambil (Mini Clip/Cinema Pro). Jumlah Raw bersifat target dan menyesuaikan kondisi lapangan.",
     items: [
       {
         text: "Mini Clip (Makkah atau Madinah):",
