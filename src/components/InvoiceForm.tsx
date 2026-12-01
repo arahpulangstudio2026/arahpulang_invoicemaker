@@ -22,6 +22,7 @@ import { sendLogFinance, isAddOn, joinItems, JenisDokumen } from "../utils/logFi
 const ADMIN_NAME_KEY = "invoice_admin_name";
 import logoImg from "../assets/logo-arahpulang.png";
 import PackageSearch from "./PackageSearch";
+import ClientLogSearch, { LogFill } from "./ClientLogSearch";
 
 interface FormItem {
   name: string;
@@ -211,6 +212,8 @@ export default function InvoiceForm() {
   const [discountStr, setDiscountStr] = useState("");
   const [amountPaidStr, setAmountPaidStr] = useState("");
   const [note, setNote] = useState("");
+  // Data yang terakhir diisi dari Log Invoice (untuk banner pengecekan)
+  const [logFill, setLogFill] = useState<LogFill | null>(null);
   const [bookingDate, setBookingDate] = useState(() => getTodayDate());
   const [adminName, setAdminName] = useState(() => {
     try {
@@ -385,7 +388,22 @@ export default function InvoiceForm() {
     else downloadReceipt();
   };
 
+  // Pilih transaksi dari Log Invoice: isi form otomatis
+  const applyLogFill = (f: LogFill) => {
+    setClientName(f.clientName);
+    if (f.bookingDate) setBookingDate(f.bookingDate);
+    setPaymentType(f.paymentType);
+    setItems(f.items);
+    setDiscountStr(f.discount > 0 ? String(f.discount) : "");
+    setAmountPaidStr(f.amountPaid ? String(f.amountPaid) : "");
+    setPreviousDPStr(f.previousDP !== null ? String(f.previousDP) : "");
+    setDate(getTodayDate());
+    setErrors([]);
+    setLogFill(f);
+  };
+
   const resetInputFormState = () => {
+    setLogFill(null);
     setClientName("");
     setDate(getTodayDate());
     setBookingDate(getTodayDate());
@@ -499,6 +517,43 @@ export default function InvoiceForm() {
                 <span className="w-7 h-7 bg-gold-500 text-white rounded-lg flex items-center justify-center text-xs font-bold">1</span>
                 Informasi Client
               </h2>
+              <ClientLogSearch priceList={priceList} onPick={applyLogFill} />
+              {logFill && (
+                <div className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-semibold text-blue-800">
+                      Diisi dari Log Invoice: {logFill.group.namaKlien.toUpperCase()}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setLogFill(null)}
+                      className="shrink-0 text-blue-500 hover:text-blue-700 text-xs font-semibold"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                  <p className="text-blue-700 mt-1">
+                    Booking {formatTanggal(logFill.group.tanggalBooking)} · dokumen terakhir {logFill.group.latest.jenisDokumen}{" "}
+                    {logFill.group.latest.noDokumen} · total {formatRupiah(logFill.group.latest.hargaAkhir)}
+                    {logFill.group.dpTerbayar > 0 && <> · DP masuk {formatRupiah(logFill.group.dpTerbayar)}</>}
+                  </p>
+                  {logFill.missingItems.length > 0 && (
+                    <p className="mt-2 text-red-600 font-medium">
+                      ⚠️ Item ini tidak ada di daftar harga sekarang: {logFill.missingItems.join(", ")}. Pilih ulang item yang benar.
+                    </p>
+                  )}
+                  {logFill.missingItems.length === 0 && subtotal !== logFill.group.latest.hargaAwal && (
+                    <p className="mt-2 text-red-600 font-medium">
+                      ⚠️ Subtotal sekarang {formatRupiah(subtotal)}, beda dengan di log {formatRupiah(logFill.group.latest.hargaAwal)}.
+                      Harga paket mungkin sudah berubah. Cek lagi sebelum generate.
+                    </p>
+                  )}
+                  {logFill.group.status === "lunas" && (
+                    <p className="mt-2 text-red-600 font-medium">⚠️ Transaksi ini sudah punya Receipt FP (sudah lunas).</p>
+                  )}
+                  <p className="mt-2 text-blue-600 text-xs">Semua isian tetap bisa diubah. Cek lagi sebelum generate.</p>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">Nama Client</label>
