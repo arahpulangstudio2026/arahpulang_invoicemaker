@@ -21,6 +21,7 @@ import { sendLogFinance, isAddOn, joinItems, JenisDokumen } from "../utils/logFi
 
 const ADMIN_NAME_KEY = "invoice_admin_name";
 import logoImg from "../assets/logo-arahpulang.png";
+import PackageSearch from "./PackageSearch";
 
 interface FormItem {
   name: string;
@@ -572,17 +573,11 @@ export default function InvoiceForm() {
                     {/* Paket selector */}
                     <div>
                       <label className="block text-xs font-semibold text-gold-700 mb-1.5 uppercase tracking-wide">Paket / Add-on</label>
-                      <SelectField
+                      <PackageSearch
                         value={item.name}
-                        onChange={(e) => updateItem(index, "name", e.target.value)}
-                      >
-                        <option value="">-- Pilih Item --</option>
-                        {priceList.map((p) => (
-                          <option key={p.name} value={p.name}>
-                            {p.name} — {formatRupiah(p.price)}
-                          </option>
-                        ))}
-                      </SelectField>
+                        options={priceList}
+                        onChange={(name) => updateItem(index, "name", name)}
+                      />
                     </div>
 
                     {/* Qty + Subtotal + Hapus */}
