@@ -2,8 +2,7 @@
 // Penerimanya adalah Google Apps Script (Code.gs) yang di-deploy sebagai Web App.
 
 /** 1) Tempel link Web App dari Apps Script di sini (berakhiran /exec) */
-export const LOG_FINANCE_URL = "export const LOG_FINANCE_URL = "https://script.google.com/macros/s/AKfycbz4aX9j-KjCHmAYXG7ggqmwK4Ujcq_h5UhXBQro6pNAZrwUJiyirL0H9mBGlFECb5g/exec";";
-
+export const LOG_FINANCE_URL = "https://script.google.com/macros/s/AKfycbz4aX9j-KjCHmAYXG7ggqmwK4Ujcq_h5UhXBQro6pNAZrwUJiyirL0H9mBGlFECb5g/exec";
 /** 2) Harus SAMA dengan TOKEN di Code.gs */
 const LOG_FINANCE_TOKEN = "ARAHPULANG-LOG-2026";
 
