@@ -131,7 +131,7 @@ export default function PackageSearch({
     <div ref={wrapRef} className="relative">
       <div className="relative">
         <svg
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gold-500"
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gold-700"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -155,7 +155,7 @@ export default function PackageSearch({
             setOpen(true);
           }}
           onKeyDown={onKeyDown}
-          className="w-full pl-10 pr-10 min-h-[44px] py-3 border-2 border-gold-200 rounded-xl text-[16px] sm:text-sm font-medium
+          className="w-full pl-10 pr-10 min-h-[44px] py-3 border border-gold-200 rounded-xl text-[16px] sm:text-sm font-medium
             focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all
             bg-white hover:border-gold-300 placeholder:text-slate-400 placeholder:font-normal"
         />
@@ -183,7 +183,7 @@ export default function PackageSearch({
       </div>
 
       {open && (
-        <div className="absolute z-30 left-0 right-0 mt-1 bg-white border-2 border-gold-200 rounded-xl shadow-lg overflow-hidden">
+        <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-gold-200 rounded-xl shadow-lg overflow-hidden">
           {filtered.length === 0 ? (
             <p className="px-4 py-3 text-sm text-slate-500">
               Paket "{query}" tidak ditemukan. Cek ejaan atau daftar harga di Google Sheet.

@@ -236,10 +236,10 @@ export default function ClientLogSearch({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mb-5 w-full min-h-[44px] flex items-center justify-between gap-2 rounded-xl border-2 border-dashed border-gold-300 bg-gold-50/60 hover:bg-gold-50 active:bg-gold-100 px-4 py-3 text-left transition-colors"
+        className="mb-5 w-full min-h-[44px] flex items-center justify-between gap-2 rounded-xl border border-dashed border-gold-300 bg-gold-50/60 hover:bg-gold-50 active:bg-gold-100 px-4 py-3 text-left transition-colors"
       >
         <span className="flex items-center gap-2 text-sm font-semibold text-gold-700">
-          <svg className="w-5 h-5 text-gold-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <svg className="w-5 h-5 text-gold-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
           </svg>
           <span className="flex flex-col leading-tight">
@@ -247,7 +247,7 @@ export default function ClientLogSearch({
             <span className="font-normal text-xs text-slate-500 mt-0.5">Untuk Receipt / Pelunasan</span>
           </span>
         </span>
-        <svg className="w-5 h-5 text-gold-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+        <svg className="w-5 h-5 text-gold-700 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
       </button>
@@ -255,7 +255,7 @@ export default function ClientLogSearch({
   }
 
   return (
-    <div className="mb-5 rounded-xl border-2 border-dashed border-gold-300 bg-gold-50/60 p-4">
+    <div className="mb-5 rounded-xl border border-dashed border-gold-300 bg-gold-50/60 p-4">
       <div className="flex items-start justify-between gap-2 mb-1">
         <label className="block text-sm font-semibold text-gold-700">
           Cari dari Log Invoice <span className="font-normal text-slate-500">(untuk Receipt / Pelunasan)</span>
@@ -264,7 +264,7 @@ export default function ClientLogSearch({
           type="button"
           onClick={close}
           aria-label="Tutup pencarian"
-          className="shrink-0 -mt-2 -mr-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-gold-500 hover:text-gold-700 rounded-lg"
+          className="shrink-0 -mt-2 -mr-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-gold-700 hover:text-gold-700 rounded-lg"
         >
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
@@ -275,7 +275,7 @@ export default function ClientLogSearch({
         Ketik nama client. Data paket, diskon, dan DP terisi otomatis dari dokumen sebelumnya.
       </p>
       <div className="relative">
-        <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gold-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <svg className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gold-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
         </svg>
         <input
@@ -285,10 +285,10 @@ export default function ClientLogSearch({
           placeholder="Contoh: dessy"
           autoComplete="off"
           autoFocus
-          className="w-full pl-10 pr-10 min-h-[44px] py-3 border-2 border-gold-200 rounded-xl text-[16px] sm:text-sm bg-white focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none"
+          className="w-full pl-10 pr-10 min-h-[44px] py-3 border border-gold-200 rounded-xl text-[16px] sm:text-sm bg-white focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none"
         />
         {loading && (
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-gold-300 border-t-gold-600 rounded-full animate-spin" />
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border border-gold-300 border-t-gold-600 rounded-full animate-spin" />
         )}
       </div>
 
@@ -314,7 +314,7 @@ export default function ClientLogSearch({
                 key={g.key}
                 type="button"
                 onClick={() => pick(g)}
-                className="w-full text-left bg-white border-2 border-gold-200 hover:border-gold-500 active:bg-gold-50 rounded-xl p-3 transition-colors"
+                className="w-full text-left bg-white border border-gold-200 hover:border-gold-500 active:bg-gold-50 rounded-xl p-3 transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-bold text-slate-800 uppercase">{g.namaKlien}</span>

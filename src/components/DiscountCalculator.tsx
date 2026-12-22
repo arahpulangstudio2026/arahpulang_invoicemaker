@@ -102,11 +102,11 @@ export default function DiscountCalculator({
   };
 
   const inputCls =
-    "w-full px-4 py-3 min-h-[44px] border-2 border-gold-200 rounded-xl text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all bg-white hover:border-gold-300";
+    "w-full px-4 py-3 min-h-[44px] border border-gold-200 rounded-xl text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all bg-gold-50 hover:border-gold-300";
 
   if (items.length === 0) {
     return (
-      <div className="rounded-xl border-2 border-dashed border-gold-300 bg-gold-50/60 p-4 text-sm text-slate-500">
+      <div className="rounded-xl border border-dashed border-gold-300 bg-gold-50/60 p-4 text-sm text-slate-500">
         <p className="font-semibold text-gold-700 mb-1">Kalkulator Diskon</p>
         Pilih paket di Daftar Item dulu, nanti hitungannya muncul di sini.
       </div>
@@ -136,7 +136,7 @@ export default function DiscountCalculator({
   const st = LABEL_STATUS[kunciStatus];
 
   return (
-    <div className="rounded-xl border-2 border-gold-300 bg-gold-50/60 p-4 space-y-4">
+    <div className="rounded-xl border border-gold-300 bg-gold-50/60 p-4 space-y-4">
       <div>
         <p className="font-semibold text-gold-700">Kalkulator Diskon</p>
         <p className="text-xs text-slate-500">
@@ -155,7 +155,7 @@ export default function DiscountCalculator({
               key={m}
               type="button"
               onClick={() => gantiMode(m)}
-              className={`min-h-[44px] py-2.5 px-3 rounded-xl border-2 text-sm font-semibold transition-all ${
+              className={`min-h-[44px] py-2.5 px-3 rounded-xl border text-sm font-semibold transition-all ${
                 mode === m
                   ? "border-gold-500 bg-white text-gold-700"
                   : "border-gold-200 bg-white/60 text-slate-500 hover:border-gold-300"
@@ -184,21 +184,6 @@ export default function DiscountCalculator({
           />
         )}
         <p className="text-xs text-slate-400 mt-1">Hasilnya langsung mengisi kolom Diskon di atas.</p>
-      </div>
-
-      <div className="rounded-xl bg-white border border-gold-200 p-4 space-y-2">
-        <div className="flex justify-between gap-3 text-sm">
-          <span className="text-slate-500">Total Awal</span>
-          <span className="font-medium text-slate-800 tabular-nums">{formatRupiah(hargaNormal)}</span>
-        </div>
-        <div className="flex justify-between gap-3 text-sm">
-          <span className="text-slate-500">Potongan</span>
-          <span className="font-medium text-red-500 tabular-nums">- {formatRupiah(discount)}</span>
-        </div>
-        <div className="border-t border-gold-200 pt-2 flex justify-between gap-3 text-sm">
-          <span className="font-bold text-slate-800">Total Akhir</span>
-          <span className="font-bold text-gold-700 tabular-nums">{formatRupiah(hargaAkhir)}</span>
-        </div>
       </div>
 
       <div className={`rounded-xl border px-3 py-2.5 ${st.kelas}`}>
