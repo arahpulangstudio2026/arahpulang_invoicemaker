@@ -487,7 +487,7 @@ export default function InvoiceForm() {
   };
 
   const inputCls =
-    "w-full px-4 py-3 min-h-[44px] border border-gold-200 rounded-xl text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all bg-gold-50 hover:border-gold-300 active:border-gold-400";
+    "w-full px-4 py-3 min-h-[44px] border border-gold-200 rounded-xl text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all bg-white hover:border-gold-300 active:border-gold-400";
 
   const dateInputCls =
     `${inputCls} block min-w-0 max-w-full px-3 pr-2 text-[15px] leading-tight [appearance:none] [&::-webkit-date-and-time-value]:text-left [&::-webkit-date-and-time-value]:p-0`;
@@ -507,19 +507,21 @@ export default function InvoiceForm() {
             </div>
             <button
               type="button"
-              onClick={() =>
-                document.getElementById("tombol-generate")?.scrollIntoView({ behavior: "smooth", block: "center" })
-              }
-              className="flex-1 min-h-[46px] rounded-xl emas-gradasi text-white font-semibold text-sm shadow-md shadow-[#6E5124]/20"
+              onClick={() => {
+                const b = document.getElementById("btn-generate-invoice") as HTMLButtonElement | null;
+                if (b) b.click();
+                else document.getElementById("tombol-generate")?.scrollIntoView({ behavior: "smooth", block: "center" });
+              }}
+              className="min-h-[46px] px-6 rounded-full emas-gradasi text-slate-900 font-semibold text-sm shadow-md shadow-gold-500/25"
             >
-              Ke tombol Generate
+              Generate Invoice
             </button>
           </div>
         </div>
       )}
 
       {/* Header - Logo only */}
-      <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-gold-200" style={{ paddingTop: "env(safe-area-inset-top)" }}>
+      <header className="bg-white border-b border-gold-200" style={{ paddingTop: "env(safe-area-inset-top)" }}>
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-3 sm:py-4 flex justify-between items-center gap-3">
           <img src={logoImg} alt="Arah Pulang" className="h-10 sm:h-12 w-auto" />
           <button
@@ -615,7 +617,7 @@ export default function InvoiceForm() {
             {/* Client Info */}
             <section className="bg-white rounded-2xl shadow-sm border border-gold-200 p-5 sm:p-6">
               <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
-                <span className="w-7 h-7 emas-gradasi text-white rounded-lg flex items-center justify-center text-xs font-bold">1</span>
+                <span className="w-7 h-7 border border-gold-300 bg-white text-slate-600 rounded-full flex items-center justify-center text-xs font-semibold">1</span>
                 Informasi Client
               </h2>
               <ClientLogSearch priceList={priceList} onPick={applyLogFill} />
@@ -657,7 +659,7 @@ export default function InvoiceForm() {
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Nama Client</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Nama Client</label>
                   <input 
                     type="text" 
                     value={clientName} 
@@ -684,11 +686,11 @@ export default function InvoiceForm() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Tanggal</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Tanggal</label>
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={dateInputCls} />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Tanggal Booking (tanggal shoot)</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Tanggal Booking (tanggal shoot)</label>
                   {bookingBulanSaja ? (
                     <SelectField value={bookingDate} onChange={(e) => setBookingDate(e.target.value)}>
                       <option value="">Pilih bulan shoot</option>
@@ -719,7 +721,7 @@ export default function InvoiceForm() {
                   <p className="text-xs text-slate-400">Untuk Log Finance, tidak tampil di PDF</p>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Nama Admin</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Nama Admin</label>
                   <input
                     type="text"
                     value={adminName}
@@ -730,15 +732,15 @@ export default function InvoiceForm() {
                   <p className="text-xs text-slate-400 mt-1">Tersimpan otomatis di perangkat ini</p>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Jenis Pembayaran</label>
-                  <div className="grid grid-cols-2 gap-3">
+                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Jenis Pembayaran</label>
+                  <div className="grid grid-cols-2 gap-1 rounded-full bg-gold-50 border border-gold-200 p-1">
                     <button
                       type="button"
                       onClick={() => setPaymentType("DP")}
-                      className={`min-h-[44px] py-3 px-4 rounded-xl border font-semibold text-sm transition-all ${
+                      className={`min-h-[42px] py-2.5 px-4 rounded-full font-semibold text-sm transition-all ${
                         paymentType === "DP"
-                          ? "border-gold-500 bg-gold-50 text-gold-700 shadow-sm shadow-gold-200"
-                          : "border-gold-200 bg-white text-slate-500 hover:border-gold-300 hover:bg-gold-50 active:bg-gold-100"
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-500 hover:text-slate-700"
                       }`}
                     >
                       DP (Down Payment)
@@ -746,10 +748,10 @@ export default function InvoiceForm() {
                     <button
                       type="button"
                       onClick={() => setPaymentType("Full Payment")}
-                      className={`min-h-[44px] py-3 px-4 rounded-xl border font-semibold text-sm transition-all ${
+                      className={`min-h-[42px] py-2.5 px-4 rounded-full font-semibold text-sm transition-all ${
                         paymentType === "Full Payment"
-                          ? "border-gold-500 bg-gold-50 text-gold-700 shadow-sm shadow-gold-200"
-                          : "border-gold-200 bg-white text-slate-500 hover:border-gold-300 hover:bg-gold-50 active:bg-gold-100"
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-500 hover:text-slate-700"
                       }`}
                     >
                       Full Payment
@@ -762,7 +764,7 @@ export default function InvoiceForm() {
             {/* Items */}
             <section className="bg-white rounded-2xl shadow-sm border border-gold-200 p-5 sm:p-6">
               <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
-                <span className="w-7 h-7 emas-gradasi text-white rounded-lg flex items-center justify-center text-xs font-bold">2</span>
+                <span className="w-7 h-7 border border-gold-300 bg-white text-slate-600 rounded-full flex items-center justify-center text-xs font-semibold">2</span>
                 Daftar Item
               </h2>
 
@@ -818,18 +820,18 @@ export default function InvoiceForm() {
             {/* Payment */}
             <section className="bg-white rounded-2xl shadow-sm border border-gold-200 p-5 sm:p-6">
               <h2 className="text-lg font-semibold text-slate-800 mb-4 flex items-center gap-2">
-                <span className="w-7 h-7 emas-gradasi text-white rounded-lg flex items-center justify-center text-xs font-bold">3</span>
+                <span className="w-7 h-7 border border-gold-300 bg-white text-slate-600 rounded-full flex items-center justify-center text-xs font-semibold">3</span>
                 Pembayaran
               </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Diskon (Rp)</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Diskon (Rp)</label>
                   <NumInput value={formatRupiahInput(discountStr)} onChange={(val) => setDiscountStr(val.replace(/\D/g, ""))} min={0} placeholder="0" className={inputCls} />
                 </div>
                 {paymentType === "DP" && (
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">Jumlah Terbayar</label>
+                    <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Jumlah Terbayar</label>
                     <NumInput
                       value={formatRupiahInput(amountPaidStr)}
                       onChange={(val) => setAmountPaidStr(val.replace(/\D/g, ""))}
@@ -847,7 +849,7 @@ export default function InvoiceForm() {
                 )}
                 {paymentType === "DP" && (
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">DP Ditagih</label>
+                    <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">DP Ditagih</label>
                     <NumInput
                       value={formatRupiahInput(dpDueStr)}
                       onChange={(val) => setDpDueStr(val.replace(/\D/g, ""))}
@@ -867,7 +869,7 @@ export default function InvoiceForm() {
                 )}
                 {paymentType === "Full Payment" && (
                   <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">
                       DP Terbayar
                     </label>
                     <NumInput
@@ -894,12 +896,12 @@ export default function InvoiceForm() {
 
               {/* Note Field */}
               <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Catatan (Opsional)</label>
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Catatan (Opsional)</label>
                 <textarea
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   rows={3}
-                  className="w-full px-4 py-3 min-h-[96px] border border-gold-200 rounded-xl text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all bg-gold-50 hover:border-gold-300 active:border-gold-400 resize-none"
+                  className="w-full px-4 py-3 min-h-[96px] border border-gold-200 rounded-xl text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all bg-white hover:border-gold-300 active:border-gold-400 resize-none"
                   placeholder="Tambahkan catatan untuk invoice/receipt..."
                 />
               </div>
@@ -1012,7 +1014,8 @@ export default function InvoiceForm() {
                     setGenerated(true);
                     setGeneratedType("invoice");
                   }}
-                  className="w-full min-h-[44px] py-4 emas-gradasi text-white font-bold rounded-xl text-base transition-all shadow-md shadow-[#6E5124]/20"
+                  id="btn-generate-invoice"
+                  className="w-full min-h-[44px] py-4 emas-gradasi text-slate-900 font-bold rounded-full text-base transition-all shadow-md shadow-gold-500/25"
                 >
                   Generate Invoice
                 </button>
@@ -1095,7 +1098,7 @@ export default function InvoiceForm() {
             {/* Invoice Preview - Show only if Invoice was generated */}
             {invoiceData && (generatedType === "invoice" || generatedType === "both") && (
               <div className="bg-white rounded-xl shadow-sm border border-gold-200 overflow-hidden">
-                <div className="emas-gradasi text-white px-5 sm:px-6 py-4">
+                <div className="emas-gradasi text-slate-900 px-5 sm:px-6 py-4">
                   <div className="flex justify-between items-center">
                     <div>
                       <h3 className="text-xl font-bold font-serif">INVOICE</h3>
@@ -1180,7 +1183,7 @@ export default function InvoiceForm() {
             {/* Receipt Preview - Show only if Receipt was generated */}
             {invoiceData && (generatedType === "receipt" || generatedType === "both") && (
               <div className="bg-white rounded-xl shadow-sm border border-gold-200 overflow-hidden">
-                <div className="emas-gradasi text-white px-5 sm:px-6 py-4">
+                <div className="emas-gradasi text-slate-900 px-5 sm:px-6 py-4">
                   <div className="flex justify-between items-center">
                     <div>
                       <h3 className="text-xl font-bold font-serif">RECEIPT</h3>

@@ -25,10 +25,11 @@
   /* Gradasi emas untuk bidang padat (tombol utama, nomor bagian).
      Dua ujungnya sengaja gelap supaya teks putih di atasnya tetap kebaca. */
   .emas-gradasi {
-    background-image: linear-gradient(135deg, #8F6B33 0%, #6E5124 100%);
+    background-image: linear-gradient(135deg, #DFC98A 0%, #C5A55A 100%);
+    color: #1A1A17;
   }
   .emas-gradasi:hover {
-    background-image: linear-gradient(135deg, #7A5A28 0%, #5A4219 100%);
+    background-image: linear-gradient(135deg, #D4B76A 0%, #B8964E 100%);
   }
   /* Angka rupiah: lebar digit seragam supaya gampang dibandingkan */
   .angka {
