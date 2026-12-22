@@ -7,23 +7,16 @@ import {
   formatRupiahInput,
   getModalByName,
 } from "../types/invoice";
-import { ringkasItem, hitungPromo, LABEL_STATUS, formatPersen } from "../utils/promoCalc";
+import { ringkasItem, hitungPromo, LABEL_STATUS, formatSkor, SKOR_MAKS } from "../utils/promoCalc";
 import { isAddOn } from "../utils/logFinance";
 import NumInput from "./NumInput";
 
 type Mode = "rp" | "persen";
 
-/** Penjelasan status untuk admin. Sengaja tanpa angka margin. */
-const PESAN_STATUS: Record<string, string> = {
-  approved: "Diskon ini aman, boleh langsung dipakai.",
-  diskusikan: "Diskon terlalu besar. Konfirmasi dulu sebelum dikasih ke klien.",
-  "terlalu-tinggi": "Masih ada ruang diskon. Bisa dibahas lagi kalau klien nawar.",
-};
-
 /* ===== Kalkulator Diskon =====
  * Mengikuti tab "Calculator" di sheet Panduan Admin: admin cuma lihat
- * Total Awal, Potongan, Total Akhir, dan Status. Angka modal dan margin
- * dipakai untuk menghitung status, tapi tidak ditampilkan.
+ * Total Awal, Potongan, Total Akhir, Status, dan skor 0-10. Angka modal
+ * dan margin dipakai untuk menghitung status, tapi tidak ditampilkan.
  * Paketnya diambil dari Daftar Item, hasil potongannya mengisi kolom Diskon.
  */
 export default function DiscountCalculator({
@@ -92,16 +85,12 @@ export default function DiscountCalculator({
 
   return (
     <div className="rounded-xl border-2 border-gold-300 bg-gold-50/60 p-4 space-y-4">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="font-semibold text-gold-700">Kalkulator Diskon</p>
-          <p className="text-xs text-slate-500">
-            Dari {jumlahPaket > 0 ? `${jumlahPaket} paket` : "add-on"} yang dipilih di Daftar Item
-          </p>
-        </div>
-        {statusSiap && (
-          <span className={`shrink-0 text-xs font-bold px-3 py-1 rounded-full border ${st.kelas}`}>{st.judul}</span>
-        )}
+      <div>
+        <p className="font-semibold text-gold-700">Kalkulator Diskon</p>
+        <p className="text-xs text-slate-500">
+          Dari {jumlahPaket > 0 ? `${jumlahPaket} paket` : "add-on"} yang dipilih di Daftar Item
+          {hasil.bundling ? " (hitungan bundling)" : ""}
+        </p>
       </div>
 
       {/* Isi salah satu saja, seperti "Isi salah 1 Disini" di sheet */}
@@ -153,9 +142,7 @@ export default function DiscountCalculator({
         </div>
         <div className="flex justify-between gap-3 text-sm">
           <span className="text-slate-500">Potongan</span>
-          <span className="font-medium text-red-500">
-            - {formatRupiah(hasil.potongan)} ({formatPersen(hasil.persenDiskon, 1)})
-          </span>
+          <span className="font-medium text-red-500">- {formatRupiah(hasil.potongan)}</span>
         </div>
         <div className="border-t border-gold-200 pt-2 flex justify-between gap-3 text-sm">
           <span className="font-bold text-slate-800">Total Akhir</span>
@@ -169,9 +156,19 @@ export default function DiscountCalculator({
           sebelum kasih diskon paket ini.
         </p>
       ) : (
-        <div className={`rounded-xl border px-3 py-2.5 text-sm ${st.kelas}`}>
-          <p className="font-bold">{st.judul}</p>
-          <p className="text-xs mt-0.5 opacity-90">{PESAN_STATUS[hasil.status]}</p>
+        <div className={`rounded-xl border px-3 py-2.5 ${st.kelas}`}>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-bold">{st.judul}</span>
+            <span className="text-sm font-bold tabular-nums">
+              {formatSkor(hasil.skor)} / {SKOR_MAKS}
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 w-full rounded-full bg-white/70 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${st.bar}`}
+              style={{ width: `${((hasil.skor ?? 0) / SKOR_MAKS) * 100}%` }}
+            />
+          </div>
         </div>
       )}
 
