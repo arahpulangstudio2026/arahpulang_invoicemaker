@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   InvoiceItem,
   PriceItem,
@@ -7,26 +7,24 @@ import {
   formatRupiahInput,
   getModalByName,
 } from "../types/invoice";
-import {
-  ringkasItem,
-  hitungPromo,
-  LABEL_STATUS,
-  formatPersen,
-  TARGET_BUNDLE,
-  TARGET_ALA_CARTE,
-  TOLERANSI_DI_ATAS_TARGET,
-} from "../utils/promoCalc";
+import { ringkasItem, hitungPromo, LABEL_STATUS, formatPersen } from "../utils/promoCalc";
 import { isAddOn } from "../utils/logFinance";
 import NumInput from "./NumInput";
 
-const DETAIL_KEY = "invoice_promo_detail";
-
 type Mode = "rp" | "persen";
 
+/** Penjelasan status untuk admin. Sengaja tanpa angka margin. */
+const PESAN_STATUS: Record<string, string> = {
+  approved: "Diskon ini aman, boleh langsung dipakai.",
+  diskusikan: "Diskon terlalu besar. Konfirmasi dulu sebelum dikasih ke klien.",
+  "terlalu-tinggi": "Masih ada ruang diskon. Bisa dibahas lagi kalau klien nawar.",
+};
+
 /* ===== Kalkulator Diskon =====
- * Mengikuti tab "Promo Calc" di sheet Proyeksi Harga, tapi paketnya
- * langsung diambil dari Daftar Item yang sudah dipilih di form.
- * Hasil potongannya mengisi kolom Diskon, jadi tidak ada hitungan dobel.
+ * Mengikuti tab "Calculator" di sheet Panduan Admin: admin cuma lihat
+ * Total Awal, Potongan, Total Akhir, dan Status. Angka modal dan margin
+ * dipakai untuk menghitung status, tapi tidak ditampilkan.
+ * Paketnya diambil dari Daftar Item, hasil potongannya mengisi kolom Diskon.
  */
 export default function DiscountCalculator({
   items,
@@ -44,21 +42,6 @@ export default function DiscountCalculator({
   const [mode, setMode] = useState<Mode>("rp");
   const [hargaAkhirStr, setHargaAkhirStr] = useState("");
   const [persenStr, setPersenStr] = useState("");
-  const [showDetail, setShowDetail] = useState(() => {
-    try {
-      return localStorage.getItem(DETAIL_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(DETAIL_KEY, showDetail ? "1" : "0");
-    } catch {
-      // abaikan
-    }
-  }, [showDetail]);
 
   const itemsPromo = items.map((it) => ({
     name: it.name,
@@ -71,7 +54,7 @@ export default function DiscountCalculator({
     .filter((it) => !isAddOn(it.name))
     .reduce((n, it) => n + Math.max(1, it.qty), 0);
 
-  const hppLengkap = tanpaHpp.length === 0 && hargaNormal > 0;
+  const statusSiap = tanpaHpp.length === 0 && hargaNormal > 0;
   const hasil = hitungPromo(hargaNormal, totalHpp, discount, jumlahPaket);
   const st = LABEL_STATUS[hasil.status];
 
@@ -98,13 +81,6 @@ export default function DiscountCalculator({
   const inputCls =
     "w-full px-4 py-3 min-h-[44px] border-2 border-gold-200 rounded-xl text-[16px] sm:text-sm focus:ring-2 focus:ring-gold-400 focus:border-gold-500 outline-none transition-all bg-white hover:border-gold-300";
 
-  const baris = (label: string, nilai: string, tebal = false, warna = "text-slate-800") => (
-    <div className="flex justify-between gap-3 text-sm">
-      <span className={tebal ? "font-bold text-slate-800" : "text-slate-500"}>{label}</span>
-      <span className={`${tebal ? "font-bold" : "font-medium"} ${warna}`}>{nilai}</span>
-    </div>
-  );
-
   if (items.length === 0) {
     return (
       <div className="rounded-xl border-2 border-dashed border-gold-300 bg-gold-50/60 p-4 text-sm text-slate-500">
@@ -123,12 +99,12 @@ export default function DiscountCalculator({
             Dari {jumlahPaket > 0 ? `${jumlahPaket} paket` : "add-on"} yang dipilih di Daftar Item
           </p>
         </div>
-        {hppLengkap && (
+        {statusSiap && (
           <span className={`shrink-0 text-xs font-bold px-3 py-1 rounded-full border ${st.kelas}`}>{st.judul}</span>
         )}
       </div>
 
-      {/* Pilih cara isi: salah satu saja, seperti "Isi salah 1 Disini" di sheet */}
+      {/* Isi salah satu saja, seperti "Isi salah 1 Disini" di sheet */}
       <div>
         <div className="grid grid-cols-2 gap-2 mb-2">
           {([
@@ -171,97 +147,36 @@ export default function DiscountCalculator({
       </div>
 
       <div className="rounded-xl bg-white border border-gold-200 p-4 space-y-2">
-        {baris("Harga Jual Normal", formatRupiah(hasil.hargaNormal))}
-        {baris("Potongan", `- ${formatRupiah(hasil.potongan)} (${formatPersen(hasil.persenDiskon, 1)})`, false, "text-red-500")}
-        <div className="border-t border-gold-200 pt-2">
-          {baris("Harga Jual Diskon", formatRupiah(hasil.hargaDiskon), true, "text-gold-700")}
+        <div className="flex justify-between gap-3 text-sm">
+          <span className="text-slate-500">Total Awal</span>
+          <span className="font-medium text-slate-800">{formatRupiah(hasil.hargaNormal)}</span>
+        </div>
+        <div className="flex justify-between gap-3 text-sm">
+          <span className="text-slate-500">Potongan</span>
+          <span className="font-medium text-red-500">
+            - {formatRupiah(hasil.potongan)} ({formatPersen(hasil.persenDiskon, 1)})
+          </span>
+        </div>
+        <div className="border-t border-gold-200 pt-2 flex justify-between gap-3 text-sm">
+          <span className="font-bold text-slate-800">Total Akhir</span>
+          <span className="font-bold text-gold-700">{formatRupiah(hasil.hargaDiskon)}</span>
         </div>
       </div>
 
-      {tanpaHpp.length > 0 && (
+      {tanpaHpp.length > 0 ? (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          ⚠️ HPP belum ada untuk: {tanpaHpp.join(", ")}. Status dan margin belum bisa dihitung. Tambahkan kolom HPP di
-          sheet harga untuk item ini.
+          ⚠️ Status belum bisa dihitung karena data acuan untuk {tanpaHpp.join(", ")} belum ada. Lapor ke Finance dulu
+          sebelum kasih diskon paket ini.
         </p>
+      ) : (
+        <div className={`rounded-xl border px-3 py-2.5 text-sm ${st.kelas}`}>
+          <p className="font-bold">{st.judul}</p>
+          <p className="text-xs mt-0.5 opacity-90">{PESAN_STATUS[hasil.status]}</p>
+        </div>
       )}
 
-      {hppLengkap && (
-        <>
-          <div className={`rounded-xl border px-3 py-2.5 text-sm ${st.kelas}`}>
-            <p className="font-bold">{st.judul}</p>
-            <p className="text-xs mt-0.5 opacity-90">
-              {hasil.status === "approved" &&
-                `Margin setelah diskon ${formatPersen(hasil.marginSesudah)}, masih di rentang target ${formatPersen(
-                  hasil.target,
-                  0
-                )}–${formatPersen(hasil.target + TOLERANSI_DI_ATAS_TARGET, 0)}.`}
-              {hasil.status === "diskusikan" &&
-                `Margin setelah diskon ${formatPersen(hasil.marginSesudah)}, di bawah target ${formatPersen(
-                  hasil.target,
-                  0
-                )}. Konfirmasi dulu sebelum dikasih ke klien.`}
-              {hasil.status === "terlalu-tinggi" &&
-                `Margin setelah diskon ${formatPersen(hasil.marginSesudah)}, masih jauh di atas target ${formatPersen(
-                  hasil.target,
-                  0
-                )}. Diskonnya bisa dibahas lagi.`}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowDetail(!showDetail)}
-            className="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-xl border-2 border-gold-200 bg-white px-4 py-2.5 text-sm font-semibold text-gold-700 hover:border-gold-300"
-          >
-            Detail HPP &amp; margin
-            <svg
-              className={`w-5 h-5 shrink-0 transition-transform ${showDetail ? "rotate-180" : ""}`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2.5}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-
-          {showDetail && (
-            <div className="rounded-xl bg-white border border-gold-200 p-4 space-y-2">
-              {baris("Total HPP", formatRupiah(hasil.totalHpp))}
-              <div className="border-t border-gold-200 pt-2 grid grid-cols-[1fr_auto_auto] gap-x-3 gap-y-1 text-sm">
-                <span className="text-slate-500" />
-                <span className="text-xs font-semibold text-slate-500 text-right">Sebelum</span>
-                <span className="text-xs font-semibold text-slate-500 text-right">Sesudah</span>
-
-                <span className="text-slate-500">Profit Margin</span>
-                <span className="text-right font-medium text-slate-800">{formatPersen(hasil.marginSebelum)}</span>
-                <span className="text-right font-bold text-gold-700">{formatPersen(hasil.marginSesudah)}</span>
-
-                <span className="text-slate-500">Net Profit</span>
-                <span className="text-right font-medium text-slate-800">{formatRupiah(hasil.profitSebelum)}</span>
-                <span className="text-right font-bold text-gold-700">{formatRupiah(hasil.profitSesudah)}</span>
-              </div>
-              <div className="border-t border-gold-200 pt-2">
-                {baris(
-                  "Deviasi margin",
-                  hasil.deviasiMargin === null ? "—" : formatPersen(hasil.deviasiMargin),
-                  false,
-                  "text-red-500"
-                )}
-                {baris(
-                  "Target margin",
-                  `${formatPersen(hasil.target, 0)} (${jumlahPaket >= 2 ? "bundling" : "satuan"})`
-                )}
-              </div>
-              <p className="text-xs text-slate-400 pt-1">
-                Target: bundling {formatPersen(TARGET_BUNDLE, 0)}, satuan {formatPersen(TARGET_ALA_CARTE, 0)}. HPP{" "}
-                {modalSource === "sheet"
-                  ? "diambil dari sheet harga."
-                  : "memakai angka bawaan aplikasi (22 Des 2026), bukan dari sheet."}
-              </p>
-            </div>
-          )}
-        </>
+      {modalSource === "default" && statusSiap && (
+        <p className="text-xs text-slate-400">Status memakai data acuan 22 Desember 2026.</p>
       )}
     </div>
   );
