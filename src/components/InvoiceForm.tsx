@@ -177,6 +177,7 @@ export default function InvoiceForm() {
   const [date, setDate] = useState(() => getTodayDate());
   const [paymentType, setPaymentType] = useState<PaymentType>("DP");
   const [previousDPStr, setPreviousDPStr] = useState("");
+  const [dpDueStr, setDpDueStr] = useState("");
   const [items, setItems] = useState<FormItem[]>([{ name: "", qty: 1 }]);
   const [discountStr, setDiscountStr] = useState("");
   const [amountPaidStr, setAmountPaidStr] = useState("");
@@ -241,15 +242,20 @@ export default function InvoiceForm() {
   const dpAuto = Math.floor(total / 2);
 
   // Tagihan DP: pakai nominal Invoice DP dari log kalau ada, kalau tidak 50% dari total
+  const dpDueRaw = dpDueStr === "" ? null : parseInt(dpDueStr, 10) || 0;
   const tagihanDP =
-    logFill && logFill.group.invoiceDP > 0 && logFill.group.latest.hargaAkhir === total ? logFill.group.invoiceDP : dpAuto;
+    dpDueRaw !== null
+      ? dpDueRaw
+      : logFill && logFill.group.invoiceDP > 0 && logFill.group.latest.hargaAkhir === total
+      ? logFill.group.invoiceDP
+      : dpAuto;
   const nominalWarning = paymentType === "DP" ? peringatanNominalDP(amountPaidRaw, tagihanDP, formatRupiah) : null;
 
   // Jumlah Terbayar - TIDAK auto 50% lagi, wajib diisi manual (0 jika kosong)
   const effectiveAmountPaid = amountPaidRaw;
 
-  // DP Terbayar: auto 50% of total when field is empty, otherwise use entered value
-  const previousDP = previousDPRaw === null ? Math.floor(total / 2) : previousDPRaw;
+  // DP Terbayar: kosong = belum pernah DP (0). Tidak pernah menebak separuh.
+  const previousDP = previousDPRaw ?? 0;
 
   // Paid calculation:
   // - DP: user input (wajib diisi untuk receipt)
@@ -268,8 +274,8 @@ export default function InvoiceForm() {
   // For DP: remaining shows what will remain after DP (50%) is paid
   // For Full Payment: remaining = Total - DP Terbayar
   const remaining = useMemo(
-    () => paymentType === "Full Payment" ? Math.max(0, total - previousDP) : Math.max(0, total - dpAuto),
-    [paymentType, total, dpAuto, previousDP]
+    () => paymentType === "Full Payment" ? Math.max(0, total - previousDP) : Math.max(0, total - tagihanDP),
+    [paymentType, total, tagihanDP, previousDP]
   );
 
   const refreshPrices = useCallback(async () => {
@@ -475,6 +481,7 @@ export default function InvoiceForm() {
     if (resolvedItems.length === 0) errs.push("Minimal 1 item harus dipilih.");
     if (discount < 0) errs.push("Diskon tidak boleh negatif.");
     if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
+    if (resolvedItems.length > 0 && total <= 0) errs.push("Total dokumen Rp0. Periksa lagi diskonnya.");
     return errs;
   };
 
@@ -779,6 +786,21 @@ export default function InvoiceForm() {
                       </svg>
                       Wajib diisi untuk membuat Receipt
                     </p>
+                  </div>
+                )}
+                {paymentType === "DP" && (
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1.5">DP Ditagih</label>
+                    <NumInput
+                      value={formatRupiahInput(dpDueStr)}
+                      onChange={(val) => setDpDueStr(val.replace(/\D/g, ""))}
+                      min={0}
+                      placeholder={formatRupiah(tagihanDP)}
+                      className={inputCls}
+                    />
+                    <p className="text-xs text-gold-500 mt-1.5">
+                      Nominal DP yang ditulis di invoice. Kosong = separuh total.
+                    </p>
                     {nominalWarning && (
                       <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
                         ⚠️ {nominalWarning}
@@ -795,11 +817,11 @@ export default function InvoiceForm() {
                       value={formatRupiahInput(previousDPStr)}
                       onChange={(val) => setPreviousDPStr(val.replace(/\D/g, ""))}
                       min={0}
-                      placeholder={`Auto 50%: ${formatRupiah(Math.floor(total / 2))}`}
+                      placeholder="0"
                       className={inputCls}
                     />
                     <p className="text-xs text-gold-500 mt-1.5">
-                      Kosongkan = otomatis 50%. Isi 0 kalau client bayar lunas tanpa DP.
+                      Isi kalau client sudah pernah DP sebelumnya. Kosong = belum pernah DP.
                     </p>
                   </div>
                 )}
@@ -846,8 +868,8 @@ export default function InvoiceForm() {
                 </div>
                 {paymentType === "DP" && (
                   <div className="flex justify-between text-sm">
-                    <span className="text-slate-500">DP Otomatis (50%)</span>
-                    <span className="text-gold-600 font-medium">{formatRupiah(dpAuto)}</span>
+                    <span className="text-slate-500">DP Ditagih</span>
+                    <span className="text-gold-600 font-medium">{formatRupiah(tagihanDP)}</span>
                   </div>
                 )}
                 {paymentType === "Full Payment" && (
@@ -924,7 +946,7 @@ export default function InvoiceForm() {
                       discount,
                       amountPaid: 0,
                       previousDP: paymentType === "Full Payment" ? previousDP : undefined,
-                      dpDue: paymentType === "DP" ? dpAuto : undefined,
+                      dpDue: paymentType === "DP" ? tagihanDP : undefined,
                       subtotal,
                       total,
                       remaining: invoiceRemaining,
@@ -1080,7 +1102,7 @@ export default function InvoiceForm() {
                       )
                     ) : invoiceData.dpDue !== undefined ? (
                       <>
-                        <div className="flex justify-between"><span className="text-slate-500">DP yang harus dibayar (50%)</span><span className="text-green-600 font-medium">{formatRupiah(invoiceData.dpDue)}</span></div>
+                        <div className="flex justify-between"><span className="text-slate-500">DP yang harus dibayar</span><span className="text-green-600 font-medium">{formatRupiah(invoiceData.dpDue)}</span></div>
                         <div className="border-t border-gold-200 pt-2 flex justify-between font-bold">
                           <span className="text-slate-800">Sisa setelah DP</span>
                           <span className="text-red-500">{formatRupiah(invoiceData.remaining)}</span>
