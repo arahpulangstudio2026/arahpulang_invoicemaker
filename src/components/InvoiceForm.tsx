@@ -15,6 +15,7 @@ import {
   generateFileName,
   getTodayDate,
   formatTanggal,
+  getModalSource,
 } from "../types/invoice";
 import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
 import { sendLogFinance, isAddOn, joinItems, JenisDokumen, LogFinancePayload } from "../utils/logFinance";
@@ -26,6 +27,8 @@ const CEK_DOBEL_TIMEOUT_MS = 10000;
 import logoImg from "../assets/logo-arahpulang.png";
 import PackageSearch from "./PackageSearch";
 import ClientLogSearch, { LogFill, LogRow, cariLog } from "./ClientLogSearch";
+import DiscountCalculator from "./DiscountCalculator";
+import NumInput from "./NumInput";
 
 interface FormItem {
   name: string;
@@ -163,49 +166,12 @@ function PriceListViewer({
   );
 }
 
-/* ===== Numeric Input helper (fix: no stuck 0) ===== */
-function NumInput({
-  value,
-  onChange,
-  min,
-  placeholder,
-  className = "",
-}: {
-  value: string;
-  onChange: (val: string) => void;
-  min?: number;
-  placeholder?: string;
-  className?: string;
-}) {
-  return (
-    <input
-      type="text"
-      inputMode="numeric"
-      value={value}
-      onChange={(e) => {
-        const raw = e.target.value.replace(/[^0-9]/g, "");
-        if (raw === "") {
-          onChange("");
-        } else {
-          const num = parseInt(raw, 10);
-          if (min !== undefined && num < min) return;
-          onChange(raw);
-        }
-      }}
-      onFocus={(e) => {
-        if (e.target.value === "0") e.target.select();
-      }}
-      placeholder={placeholder || "0"}
-      className={className}
-    />
-  );
-}
-
 /* ===== Main Invoice Form ===== */
 export default function InvoiceForm() {
   const [priceResult, setPriceResult] = useState<PriceListResult>(() => loadInitialPriceList());
   const [priceLoading, setPriceLoading] = useState(true);
   const priceList = priceResult.list;
+  const modalSource = getModalSource(priceList);
   const [showPriceManager, setShowPriceManager] = useState(false);
   const [clientName, setClientName] = useState("");
   const [date, setDate] = useState(() => getTodayDate());
@@ -837,6 +803,16 @@ export default function InvoiceForm() {
                     </p>
                   </div>
                 )}
+              </div>
+
+              <div className="mb-6">
+                <DiscountCalculator
+                  items={resolvedItems}
+                  priceList={priceList}
+                  modalSource={modalSource}
+                  discount={discount}
+                  onChangeDiscount={(rp) => setDiscountStr(rp > 0 ? String(rp) : "")}
+                />
               </div>
 
               {/* Note Field */}
