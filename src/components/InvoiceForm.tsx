@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import {
   PriceItem,
   InvoiceItem,
@@ -17,12 +17,15 @@ import {
   formatTanggal,
 } from "../types/invoice";
 import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
-import { sendLogFinance, isAddOn, joinItems, JenisDokumen } from "../utils/logFinance";
+import { sendLogFinance, isAddOn, joinItems, JenisDokumen, LogFinancePayload } from "../utils/logFinance";
+import { isNamaLengkap, cariDobel, peringatanNominalDP, pilihanBulan } from "../utils/cekDokumen";
 
 const ADMIN_NAME_KEY = "invoice_admin_name";
+/** Batas waktu cek kuitansi dobel sebelum kirim (10 detik) */
+const CEK_DOBEL_TIMEOUT_MS = 10000;
 import logoImg from "../assets/logo-arahpulang.png";
 import PackageSearch from "./PackageSearch";
-import ClientLogSearch, { LogFill } from "./ClientLogSearch";
+import ClientLogSearch, { LogFill, LogRow, cariLog } from "./ClientLogSearch";
 
 interface FormItem {
   name: string;
@@ -214,7 +217,12 @@ export default function InvoiceForm() {
   const [note, setNote] = useState("");
   // Data yang terakhir diisi dari Log Invoice (untuk banner pengecekan)
   const [logFill, setLogFill] = useState<LogFill | null>(null);
-  const [bookingDate, setBookingDate] = useState(() => getTodayDate());
+  // Tanggal Booking = tanggal shoot. Sengaja kosong supaya tidak terisi tanggal hari ini tanpa sadar.
+  const [bookingDate, setBookingDate] = useState("");
+  // Klien baru tahu bulannya: tanggal dicatat sebagai tanggal 01
+  const [bookingBulanSaja, setBookingBulanSaja] = useState(false);
+  // Klien memang cuma punya 1 nama (dikonfirmasi admin)
+  const [satuNama, setSatuNama] = useState(false);
   const [adminName, setAdminName] = useState(() => {
     try {
       return localStorage.getItem(ADMIN_NAME_KEY) || "";
@@ -225,6 +233,9 @@ export default function InvoiceForm() {
   // Pop-up "Kirim ke Log Finance?" → dokumen mana yang akan di-download
   const [confirmDoc, setConfirmDoc] = useState<"invoice" | "receipt" | null>(null);
   const [sendingLog, setSendingLog] = useState(false);
+  // Hasil cek dokumen yang sama di Log Invoice
+  const [cekDobel, setCekDobel] = useState<{ status: "cek" | "aman" | "dobel" | "gagal"; row?: LogRow }>({ status: "aman" });
+  const cekAbort = useRef<AbortController | null>(null);
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [generated, setGenerated] = useState(false);
@@ -262,6 +273,11 @@ export default function InvoiceForm() {
 
   // Auto DP = 50% of total (subtotal - discount)
   const dpAuto = Math.floor(total / 2);
+
+  // Tagihan DP: pakai nominal Invoice DP dari log kalau ada, kalau tidak 50% dari total
+  const tagihanDP =
+    logFill && logFill.group.invoiceDP > 0 && logFill.group.latest.hargaAkhir === total ? logFill.group.invoiceDP : dpAuto;
+  const nominalWarning = paymentType === "DP" ? peringatanNominalDP(amountPaidRaw, tagihanDP, formatRupiah) : null;
 
   // Jumlah Terbayar - TIDAK auto 50% lagi, wajib diisi manual (0 jika kosong)
   const effectiveAmountPaid = amountPaidRaw;
@@ -342,41 +358,77 @@ export default function InvoiceForm() {
     setTimeout(() => setToast(null), ok ? 3000 : 8000);
   };
 
+  // Data yang dikirim ke Log Finance untuk dokumen ini
+  const buildPayload = (data: InvoiceData, docKind: "invoice" | "receipt"): LogFinancePayload => {
+    let nominalDokumen = data.amountPaid;
+    if (docKind === "invoice") {
+      nominalDokumen =
+        data.paymentType === "DP" ? data.dpDue ?? 0 : Math.max(0, data.total - (data.previousDP ?? 0));
+    }
+    return {
+      jenisDokumen: `${docKind === "invoice" ? "INVOICE" : "RECEIPT"}-${
+        data.paymentType === "DP" ? "DP" : "FP"
+      }` as JenisDokumen,
+      tanggalDokumen: data.date,
+      namaKlien: data.clientName,
+      paket: joinItems(data.items.filter((it) => !isAddOn(it.name))),
+      addOn: joinItems(data.items.filter((it) => isAddOn(it.name))),
+      tanggalBooking: bookingDate,
+      hargaAwal: data.subtotal,
+      diskon: data.discount,
+      hargaAkhir: data.total,
+      nominalDokumen,
+      sisaTagihan: data.remaining,
+      // Keterangan tanggal hanya masuk ke log, tidak tampil di PDF
+      catatan: [data.note, bookingBulanSaja ? "Tanggal shoot belum pasti" : ""].filter(Boolean).join(" | "),
+      dibuatOleh: adminName.trim(),
+    };
+  };
+
+  // Buka pop-up, sambil cek apakah dokumen yang sama sudah pernah dicatat
+  const openConfirm = async (docKind: "invoice" | "receipt") => {
+    if (!invoiceData) return;
+    cekAbort.current?.abort();
+    const ctrl = new AbortController();
+    cekAbort.current = ctrl;
+    setConfirmDoc(docKind);
+    setCekDobel({ status: "cek" });
+    const timer = setTimeout(() => ctrl.abort(), CEK_DOBEL_TIMEOUT_MS);
+    try {
+      const payload = buildPayload(invoiceData, docKind);
+      const row = cariDobel(payload, await cariLog(payload.namaKlien, ctrl.signal));
+      if (cekAbort.current === ctrl) setCekDobel(row ? { status: "dobel", row } : { status: "aman" });
+    } catch (err) {
+      console.error("Cek dokumen dobel gagal:", err);
+      if (cekAbort.current === ctrl) setCekDobel({ status: "gagal" });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const closeConfirm = () => {
+    const ctrl = cekAbort.current;
+    cekAbort.current = null;
+    ctrl?.abort();
+    setConfirmDoc(null);
+  };
+
+  // Dokumen sudah tercatat: cukup download ulang PDF, tidak dikirim lagi
+  const downloadOnly = () => {
+    if (confirmDoc === "invoice") downloadInvoice();
+    else downloadReceipt();
+    closeConfirm();
+  };
+
   // Klik "Ya, Kirim" di pop-up: kirim ke Log Finance, lalu download PDF
   const confirmSendAndDownload = async () => {
     if (!invoiceData || !confirmDoc) return;
     const docKind = confirmDoc;
-    const jenisDokumen = `${docKind === "invoice" ? "INVOICE" : "RECEIPT"}-${
-      invoiceData.paymentType === "DP" ? "DP" : "FP"
-    }` as JenisDokumen;
-
-    // Nominal di dokumen ini
-    let nominalDokumen = invoiceData.amountPaid;
-    if (docKind === "invoice") {
-      nominalDokumen =
-        invoiceData.paymentType === "DP"
-          ? invoiceData.dpDue ?? 0
-          : Math.max(0, invoiceData.total - (invoiceData.previousDP ?? 0));
-    }
 
     setSendingLog(true);
-    const result = await sendLogFinance({
-      jenisDokumen,
-      tanggalDokumen: invoiceData.date,
-      namaKlien: invoiceData.clientName,
-      paket: joinItems(invoiceData.items.filter((it) => !isAddOn(it.name))),
-      addOn: joinItems(invoiceData.items.filter((it) => isAddOn(it.name))),
-      tanggalBooking: bookingDate,
-      hargaAwal: invoiceData.subtotal,
-      diskon: invoiceData.discount,
-      hargaAkhir: invoiceData.total,
-      nominalDokumen,
-      sisaTagihan: invoiceData.remaining,
-      catatan: invoiceData.note,
-      dibuatOleh: adminName.trim(),
-    });
+    const result = await sendLogFinance(buildPayload(invoiceData, docKind));
     setSendingLog(false);
-    setConfirmDoc(null);
+    closeConfirm();
 
     if (result.ok) {
       showToast("✅ Tercatat di Log Finance", true);
@@ -391,7 +443,9 @@ export default function InvoiceForm() {
   // Pilih transaksi dari Log Invoice: isi form otomatis
   const applyLogFill = (f: LogFill) => {
     setClientName(f.clientName);
-    if (f.bookingDate) setBookingDate(f.bookingDate);
+    setSatuNama(false);
+    setBookingDate(f.bookingDate || "");
+    setBookingBulanSaja(false);
     setPaymentType(f.paymentType);
     setItems(f.items);
     setDiscountStr(f.discount > 0 ? String(f.discount) : "");
@@ -406,7 +460,9 @@ export default function InvoiceForm() {
     setLogFill(null);
     setClientName("");
     setDate(getTodayDate());
-    setBookingDate(getTodayDate());
+    setBookingDate("");
+    setBookingBulanSaja(false);
+    setSatuNama(false);
     setPaymentType("DP");
     setItems([{ name: "", qty: 1 }]);
     setDiscountStr("");
@@ -439,6 +495,21 @@ export default function InvoiceForm() {
     setGeneratedType(null);
     resetInputFormState();
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Validasi yang sama untuk Invoice dan Receipt
+  const validasiUmum = (): string[] => {
+    const errs: string[] = [];
+    if (!clientName.trim()) errs.push("Nama client wajib diisi.");
+    else if (!isNamaLengkap(clientName) && !satuNama)
+      errs.push("Nama client minimal 2 kata. Tanyakan nama lengkapnya, atau centang konfirmasi kalau memang cuma 1 nama.");
+    if (!date) errs.push("Tanggal wajib diisi.");
+    if (!bookingDate) errs.push("Tanggal Booking (tanggal shoot) wajib diisi.");
+    if (!adminName.trim()) errs.push("Nama Admin wajib diisi.");
+    if (resolvedItems.length === 0) errs.push("Minimal 1 item harus dipilih.");
+    if (discount < 0) errs.push("Diskon tidak boleh negatif.");
+    if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
+    return errs;
   };
 
   const inputCls =
@@ -560,19 +631,62 @@ export default function InvoiceForm() {
                   <input 
                     type="text" 
                     value={clientName} 
-                    onChange={(e) => setClientName(e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      setClientName(e.target.value.toUpperCase());
+                      setSatuNama(false);
+                    }}
                     placeholder="Masukkan nama client" 
                     className={`${inputCls} uppercase`} 
                   />
+                  {clientName.trim() !== "" && !isNamaLengkap(clientName) && (
+                    <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      <p>Baru 1 kata. Tanyakan nama lengkapnya supaya tidak tertukar dengan klien lain.</p>
+                      <label className="mt-1 flex min-h-[44px] items-center gap-2 font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={satuNama}
+                          onChange={(e) => setSatuNama(e.target.checked)}
+                          className="w-5 h-5 shrink-0 accent-gold-600"
+                        />
+                        Sudah ditanya, klien memang cuma punya 1 nama
+                      </label>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">Tanggal</label>
                   <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={dateInputCls} />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Tanggal Booking</label>
-                  <input type="date" value={bookingDate} onChange={(e) => setBookingDate(e.target.value)} className={dateInputCls} />
-                  <p className="text-xs text-slate-400 mt-1">Untuk Log Finance, tidak tampil di PDF</p>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Tanggal Booking (tanggal shoot)</label>
+                  {bookingBulanSaja ? (
+                    <SelectField value={bookingDate} onChange={(e) => setBookingDate(e.target.value)}>
+                      <option value="">Pilih bulan shoot</option>
+                      {pilihanBulan(getTodayDate()).map((b) => (
+                        <option key={b} value={b}>{formatTanggal(b).replace(/^\d+ /, "")}</option>
+                      ))}
+                    </SelectField>
+                  ) : (
+                    <input type="date" value={bookingDate} onChange={(e) => setBookingDate(e.target.value)} className={dateInputCls} />
+                  )}
+                  <label className="flex min-h-[44px] items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bookingBulanSaja}
+                      onChange={(e) => {
+                        setBookingBulanSaja(e.target.checked);
+                        setBookingDate("");
+                      }}
+                      className="w-5 h-5 shrink-0 accent-gold-600"
+                    />
+                    Baru tahu bulannya (dicatat tanggal 01)
+                  </label>
+                  {!bookingBulanSaja && bookingDate !== "" && bookingDate === date && (
+                    <p className="text-xs text-amber-700 font-medium mb-1">
+                      ⚠️ Sama dengan tanggal dokumen. Isi tanggal shoot, bukan tanggal DP.
+                    </p>
+                  )}
+                  <p className="text-xs text-slate-400">Untuk Log Finance, tidak tampil di PDF</p>
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">Nama Admin</label>
@@ -699,6 +813,11 @@ export default function InvoiceForm() {
                       </svg>
                       Wajib diisi untuk membuat Receipt
                     </p>
+                    {nominalWarning && (
+                      <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                        ⚠️ {nominalWarning}
+                      </p>
+                    )}
                   </div>
                 )}
                 {paymentType === "Full Payment" && (
@@ -798,14 +917,7 @@ export default function InvoiceForm() {
                 </button>
                 <button
                   onClick={() => {
-                    const errs: string[] = [];
-                    if (!clientName.trim()) errs.push("Nama client wajib diisi.");
-                    if (!date) errs.push("Tanggal wajib diisi.");
-                    if (!bookingDate) errs.push("Tanggal Booking wajib diisi.");
-                    if (!adminName.trim()) errs.push("Nama Admin wajib diisi.");
-                    if (resolvedItems.length === 0) errs.push("Minimal 1 item harus dipilih.");
-                    if (discount < 0) errs.push("Diskon tidak boleh negatif.");
-                    if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
+                    const errs = validasiUmum();
                     
                     // Full Payment: previousDP cannot exceed total
                     if (paymentType === "Full Payment" && previousDP > total) {
@@ -853,14 +965,7 @@ export default function InvoiceForm() {
                 </button>
                 <button
                   onClick={() => {
-                    const errs: string[] = [];
-                    if (!clientName.trim()) errs.push("Nama client wajib diisi.");
-                    if (!date) errs.push("Tanggal wajib diisi.");
-                    if (!bookingDate) errs.push("Tanggal Booking wajib diisi.");
-                    if (!adminName.trim()) errs.push("Nama Admin wajib diisi.");
-                    if (resolvedItems.length === 0) errs.push("Minimal 1 item harus dipilih.");
-                    if (discount < 0) errs.push("Diskon tidak boleh negatif.");
-                    if (discount > subtotal) errs.push("Diskon tidak boleh lebih besar dari Subtotal.");
+                    const errs = validasiUmum();
                     
                     // For DP: Jumlah Terbayar wajib diisi
                     // For Full Payment: need previousDP to calculate
@@ -1080,13 +1185,13 @@ export default function InvoiceForm() {
             {/* Download Buttons - Show based on what was generated */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {(generatedType === "invoice" || generatedType === "both") && (
-                <button onClick={() => setConfirmDoc("invoice")} className="flex items-center justify-center gap-2 py-3 bg-gold-600 hover:bg-gold-700 text-white font-semibold rounded-xl transition-colors">
+                <button onClick={() => openConfirm("invoice")} className="flex items-center justify-center gap-2 py-3 bg-gold-600 hover:bg-gold-700 text-white font-semibold rounded-xl transition-colors">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                   Invoice.pdf
                 </button>
               )}
               {(generatedType === "receipt" || generatedType === "both") && (
-                <button onClick={() => setConfirmDoc("receipt")} className="flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition-colors">
+                <button onClick={() => openConfirm("receipt")} className="flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl transition-colors">
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                   Receipt.pdf
                 </button>
@@ -1115,24 +1220,76 @@ export default function InvoiceForm() {
         {confirmDoc && (
           <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 text-center">
-              <h3 className="text-lg font-bold text-slate-800 mb-2">Kirim ke Log Finance?</h3>
-              <p className="text-sm text-slate-500 mb-6">Pastikan data sudah benar sebelum dikirim.</p>
+              <h3 className="text-lg font-bold text-slate-800 mb-2">
+                {cekDobel.status === "dobel" ? "Dokumen ini sudah pernah dicatat" : "Kirim ke Log Finance?"}
+              </h3>
+              {invoiceData && (
+                <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-xl bg-gold-50 border border-gold-100 p-3 text-left text-sm">
+                  <dt className="text-slate-500">Klien</dt>
+                  <dd className="font-semibold text-slate-800 break-words">{invoiceData.clientName}</dd>
+                  <dt className="text-slate-500">Dokumen</dt>
+                  <dd className="text-slate-800">{buildPayload(invoiceData, confirmDoc).jenisDokumen}</dd>
+                  <dt className="text-slate-500">Nominal</dt>
+                  <dd className="font-semibold text-slate-800">
+                    {formatRupiah(buildPayload(invoiceData, confirmDoc).nominalDokumen)}
+                  </dd>
+                  <dt className="text-slate-500">Shoot</dt>
+                  <dd className="text-slate-800">
+                    {bookingBulanSaja
+                      ? `${formatTanggal(bookingDate).replace(/^\d+ /, "")} (tanggal belum pasti)`
+                      : formatTanggal(bookingDate)}
+                  </dd>
+                </dl>
+              )}
+              {confirmDoc === "receipt" && nominalWarning && (
+                <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
+                  ⚠️ {nominalWarning}
+                </p>
+              )}
+              {cekDobel.status === "dobel" && cekDobel.row ? (
+                <p className="text-sm text-red-700 mb-4 text-left">
+                  Klien, jenis, item, dan nominalnya sama dengan {cekDobel.row.noDokumen || "dokumen di log"} tanggal{" "}
+                  {formatTanggal(cekDobel.row.tanggalDokumen)}. Kalau cuma butuh PDF-nya lagi, pilih "Download PDF saja".
+                </p>
+              ) : (
+                <p className="text-sm text-slate-500 mb-4">
+                  {cekDobel.status === "cek"
+                    ? "Mengecek dokumen dobel di log..."
+                    : cekDobel.status === "gagal"
+                    ? "Tidak bisa mengecek dokumen dobel. Pastikan dokumen ini belum pernah dikirim."
+                    : "Pastikan data sudah benar sebelum dikirim."}
+                </p>
+              )}
+              {cekDobel.status === "dobel" && (
+                <button
+                  type="button"
+                  disabled={sendingLog}
+                  onClick={downloadOnly}
+                  className="mb-3 w-full min-h-[44px] py-3 rounded-xl bg-gold-600 hover:bg-gold-700 text-white font-semibold disabled:opacity-60"
+                >
+                  Download PDF saja
+                </button>
+              )}
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
                   disabled={sendingLog}
-                  onClick={() => setConfirmDoc(null)}
+                  onClick={closeConfirm}
                   className="min-h-[44px] py-3 rounded-xl border-2 border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
-                  disabled={sendingLog}
+                  disabled={sendingLog || cekDobel.status === "cek"}
                   onClick={confirmSendAndDownload}
-                  className="min-h-[44px] py-3 rounded-xl bg-gold-600 hover:bg-gold-700 text-white font-semibold disabled:opacity-60 disabled:cursor-wait"
+                  className={`min-h-[44px] py-3 rounded-xl font-semibold disabled:opacity-60 disabled:cursor-wait ${
+                    cekDobel.status === "dobel"
+                      ? "border-2 border-red-200 text-red-600 hover:bg-red-50"
+                      : "bg-gold-600 hover:bg-gold-700 text-white"
+                  }`}
                 >
-                  {sendingLog ? "Mengirim..." : "Ya, Kirim"}
+                  {sendingLog ? "Mengirim..." : cekDobel.status === "cek" ? "Mengecek..." : cekDobel.status === "dobel" ? "Tetap kirim" : "Ya, Kirim"}
                 </button>
               </div>
             </div>

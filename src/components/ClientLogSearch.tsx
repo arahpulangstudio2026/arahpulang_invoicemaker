@@ -54,7 +54,7 @@ export interface LogFill {
   missingItems: string[]; // nama item di log yang tidak ada di daftar harga sekarang
 }
 
-async function cariLog(q: string, signal: AbortSignal): Promise<LogRow[]> {
+export async function cariLog(q: string, signal: AbortSignal): Promise<LogRow[]> {
   const url = `${LOG_FINANCE_URL}?action=cari&token=${encodeURIComponent(LOG_TOKEN)}&q=${encodeURIComponent(q)}`;
   const res = await fetch(url, { signal });
   const data = await res.json();
