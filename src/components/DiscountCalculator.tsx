@@ -1,55 +1,85 @@
-import { useState } from "react";
-import {
-  InvoiceItem,
-  PriceItem,
-  ModalSource,
-  formatRupiah,
-  formatRupiahInput,
-  getModalByName,
-} from "../types/invoice";
-import { ringkasItem, hitungPromo, LABEL_STATUS, formatSkor, SKOR_MAKS } from "../utils/promoCalc";
+import { useEffect, useRef, useState } from "react";
+import { InvoiceItem, formatRupiah, formatRupiahInput } from "../types/invoice";
+import { LABEL_STATUS, formatSkor, SKOR_MAKS } from "../utils/promoCalc";
+import { cekDiskonApi, HasilCekDiskon } from "../utils/hargaApi";
 import { isAddOn } from "../utils/logFinance";
 import NumInput from "./NumInput";
 
 type Mode = "rp" | "persen";
 
+const JEDA_MS = 600;
+
 /* ===== Kalkulator Diskon =====
- * Mengikuti tab "Calculator" di sheet Panduan Admin: admin cuma lihat
- * Total Awal, Potongan, Total Akhir, Status, dan skor 0-10. Angka modal
- * dan margin dipakai untuk menghitung status, tapi tidak ditampilkan.
- * Paketnya diambil dari Daftar Item, hasil potongannya mengisi kolom Diskon.
+ * Admin cuma lihat Total Awal, Potongan, Total Akhir, Status, dan skor 0-10.
+ * Status dihitung di Apps Script memakai HPP; angka HPP dan marginnya tidak
+ * pernah dikirim ke browser.
  */
 export default function DiscountCalculator({
   items,
-  priceList,
-  modalSource,
   discount,
   onChangeDiscount,
 }: {
   items: InvoiceItem[];
-  priceList: PriceItem[];
-  modalSource: ModalSource;
   discount: number;
   onChangeDiscount: (rp: number) => void;
 }) {
   const [mode, setMode] = useState<Mode>("rp");
   const [hargaAkhirStr, setHargaAkhirStr] = useState("");
   const [persenStr, setPersenStr] = useState("");
+  const [hasil, setHasil] = useState<HasilCekDiskon | null>(null);
+  const [memuat, setMemuat] = useState(false);
+  const [galat, setGalat] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const itemsPromo = items.map((it) => ({
-    name: it.name,
-    qty: it.qty,
-    price: it.price,
-    modal: getModalByName(it.name, priceList),
-  }));
-  const { hargaNormal, totalHpp, tanpaHpp } = ringkasItem(itemsPromo);
+  const hargaNormal = items.reduce((n, it) => n + it.price * Math.max(1, it.qty), 0);
+  const hargaAkhir = Math.max(0, hargaNormal - discount);
   const jumlahPaket = items
     .filter((it) => !isAddOn(it.name))
     .reduce((n, it) => n + Math.max(1, it.qty), 0);
 
-  const statusSiap = tanpaHpp.length === 0 && hargaNormal > 0;
-  const hasil = hitungPromo(hargaNormal, totalHpp, discount, jumlahPaket);
-  const st = LABEL_STATUS[hasil.status];
+  const kunci = JSON.stringify({
+    i: items.map((it) => [it.name, it.qty, it.price]),
+    d: discount,
+  });
+
+  /* Tanya status ke Apps Script, ditahan sebentar supaya tidak tiap ketikan */
+  useEffect(() => {
+    abortRef.current?.abort();
+    if (items.length === 0 || hargaNormal <= 0 || discount <= 0) {
+      setHasil(null);
+      setGalat(null);
+      setMemuat(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setMemuat(true);
+    const t = setTimeout(async () => {
+      try {
+        const r = await cekDiskonApi(
+          items.map((it) => ({ nama: it.name, qty: Math.max(1, it.qty), harga: it.price })),
+          hargaAkhir,
+          ctrl.signal
+        );
+        if (!ctrl.signal.aborted) {
+          setHasil(r);
+          setGalat(null);
+        }
+      } catch (e: any) {
+        if (!ctrl.signal.aborted) {
+          setHasil(null);
+          setGalat(e?.message === "PIN belum diisi" ? "PIN belum diisi" : "Tidak bisa menghubungi sheet");
+        }
+      } finally {
+        if (!ctrl.signal.aborted) setMemuat(false);
+      }
+    }, JEDA_MS);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kunci]);
 
   const gantiMode = (m: Mode) => {
     setMode(m);
@@ -83,17 +113,38 @@ export default function DiscountCalculator({
     );
   }
 
+  /* Pilih kotak status mana yang tampil */
+  let kunciStatus: keyof typeof LABEL_STATUS = "belum";
+  let skor: number | null = null;
+  let catatan: string | null = null;
+
+  if (discount <= 0) {
+    kunciStatus = "belum";
+    catatan = "Harga normal, belum ada potongan.";
+  } else if (galat) {
+    kunciStatus = "gagal";
+    catatan =
+      galat === "PIN belum diisi"
+        ? "Masukkan PIN di bagian atas halaman dulu."
+        : "Coba lagi sebentar. Diskonnya tetap tersimpan.";
+  } else if (hasil) {
+    kunciStatus = hasil.status;
+    skor = hasil.skor;
+    if (hasil.status === "tidak-lengkap") catatan = hasil.pesan || null;
+  }
+
+  const st = LABEL_STATUS[kunciStatus];
+
   return (
     <div className="rounded-xl border-2 border-gold-300 bg-gold-50/60 p-4 space-y-4">
       <div>
         <p className="font-semibold text-gold-700">Kalkulator Diskon</p>
         <p className="text-xs text-slate-500">
           Dari {jumlahPaket > 0 ? `${jumlahPaket} paket` : "add-on"} yang dipilih di Daftar Item
-          {hasil.bundling ? " (hitungan bundling)" : ""}
+          {hasil?.bundling ? " (hitungan bundling)" : ""}
         </p>
       </div>
 
-      {/* Isi salah satu saja, seperti "Isi salah 1 Disini" di sheet */}
       <div>
         <div className="grid grid-cols-2 gap-2 mb-2">
           {([
@@ -138,43 +189,37 @@ export default function DiscountCalculator({
       <div className="rounded-xl bg-white border border-gold-200 p-4 space-y-2">
         <div className="flex justify-between gap-3 text-sm">
           <span className="text-slate-500">Total Awal</span>
-          <span className="font-medium text-slate-800">{formatRupiah(hasil.hargaNormal)}</span>
+          <span className="font-medium text-slate-800 tabular-nums">{formatRupiah(hargaNormal)}</span>
         </div>
         <div className="flex justify-between gap-3 text-sm">
           <span className="text-slate-500">Potongan</span>
-          <span className="font-medium text-red-500">- {formatRupiah(hasil.potongan)}</span>
+          <span className="font-medium text-red-500 tabular-nums">- {formatRupiah(discount)}</span>
         </div>
         <div className="border-t border-gold-200 pt-2 flex justify-between gap-3 text-sm">
           <span className="font-bold text-slate-800">Total Akhir</span>
-          <span className="font-bold text-gold-700">{formatRupiah(hasil.hargaDiskon)}</span>
+          <span className="font-bold text-gold-700 tabular-nums">{formatRupiah(hargaAkhir)}</span>
         </div>
       </div>
 
-      {tanpaHpp.length > 0 ? (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          ⚠️ Status belum bisa dihitung karena data acuan untuk {tanpaHpp.join(", ")} belum ada. Lapor ke Finance dulu
-          sebelum kasih diskon paket ini.
-        </p>
-      ) : (
-        <div className={`rounded-xl border px-3 py-2.5 ${st.kelas}`}>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm font-bold">{st.judul}</span>
+      <div className={`rounded-xl border px-3 py-2.5 ${st.kelas}`}>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm font-bold">{memuat ? "Menghitung…" : st.judul}</span>
+          {skor !== null && !memuat && (
             <span className="text-sm font-bold tabular-nums">
-              {formatSkor(hasil.skor)} / {SKOR_MAKS}
+              {formatSkor(skor)} / {SKOR_MAKS}
             </span>
-          </div>
+          )}
+        </div>
+        {skor !== null && !memuat && (
           <div className="mt-2 h-1.5 w-full rounded-full bg-white/70 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all ${st.bar}`}
-              style={{ width: `${((hasil.skor ?? 0) / SKOR_MAKS) * 100}%` }}
+              style={{ width: `${(skor / SKOR_MAKS) * 100}%` }}
             />
           </div>
-        </div>
-      )}
-
-      {modalSource === "default" && statusSiap && (
-        <p className="text-xs text-slate-400">Status memakai data acuan 22 Desember 2026.</p>
-      )}
+        )}
+        {catatan && !memuat && <p className="mt-1.5 text-xs opacity-90">{catatan}</p>}
+      </div>
     </div>
   );
 }

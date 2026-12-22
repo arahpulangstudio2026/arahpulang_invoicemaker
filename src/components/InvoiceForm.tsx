@@ -15,11 +15,11 @@ import {
   generateFileName,
   getTodayDate,
   formatTanggal,
-  getModalSource,
 } from "../types/invoice";
 import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
 import { sendLogFinance, isAddOn, joinItems, JenisDokumen, LogFinancePayload } from "../utils/logFinance";
 import { isNamaLengkap, cariDobel, peringatanNominalDP, pilihanBulan } from "../utils/cekDokumen";
+import { ambilPin, simpanPin } from "../utils/hargaApi";
 
 const ADMIN_NAME_KEY = "invoice_admin_name";
 /** Batas waktu cek kuitansi dobel sebelum kirim (10 detik) */
@@ -171,12 +171,13 @@ export default function InvoiceForm() {
   const [priceResult, setPriceResult] = useState<PriceListResult>(() => loadInitialPriceList());
   const [priceLoading, setPriceLoading] = useState(true);
   const priceList = priceResult.list;
-  const modalSource = getModalSource(priceList);
   const [showPriceManager, setShowPriceManager] = useState(false);
   const [clientName, setClientName] = useState("");
   const [date, setDate] = useState(() => getTodayDate());
   const [paymentType, setPaymentType] = useState<PaymentType>("DP");
   const [previousDPStr, setPreviousDPStr] = useState("");
+  const [pinTersimpan, setPinTersimpan] = useState(() => ambilPin());
+  const [pinStr, setPinStr] = useState("");
   const [dpDueStr, setDpDueStr] = useState("");
   const [items, setItems] = useState<FormItem[]>([{ name: "", qty: 1 }]);
   const [discountStr, setDiscountStr] = useState("");
@@ -541,6 +542,38 @@ export default function InvoiceForm() {
 
         {!generated ? (
           <div className="space-y-6">
+            {!pinTersimpan && (
+              <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-4">
+                <p className="text-sm font-semibold text-amber-900 mb-1">Masukkan PIN dulu</p>
+                <p className="text-xs text-amber-800 mb-3">
+                  PIN dipakai untuk mengambil daftar harga terbaru dan menilai diskon. Cukup sekali di perangkat ini.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={pinStr}
+                    onChange={(e) => setPinStr(e.target.value)}
+                    placeholder="PIN admin"
+                    className="flex-1 px-4 py-3 min-h-[44px] border-2 border-amber-300 rounded-xl text-[16px] sm:text-sm outline-none focus:border-amber-500 bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = pinStr.trim();
+                      if (!v) return;
+                      simpanPin(v);
+                      setPinTersimpan(v);
+                      setPinStr("");
+                      refreshPrices();
+                    }}
+                    className="min-h-[44px] px-5 rounded-xl bg-amber-500 text-white font-semibold text-sm hover:bg-amber-600"
+                  >
+                    Simpan
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Errors */}
             {errors.length > 0 && (
               <div className="bg-red-50 border border-red-200 rounded-xl p-4">
@@ -830,8 +863,6 @@ export default function InvoiceForm() {
               <div className="mb-6">
                 <DiscountCalculator
                   items={resolvedItems}
-                  priceList={priceList}
-                  modalSource={modalSource}
                   discount={discount}
                   onChangeDiscount={(rp) => setDiscountStr(rp > 0 ? String(rp) : "")}
                 />

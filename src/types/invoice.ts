@@ -1,8 +1,6 @@
 export interface PriceItem {
   name: string;
   price: number;
-  /** Harga modal (HPP) satuan, dari kolom ke-3 sheet harga. Dipakai Kalkulator Diskon. */
-  modal?: number;
 }
 
 export interface InvoiceItem {
@@ -53,94 +51,14 @@ export function normalizeNama(name: string): string {
   return name.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-/* ===== Harga modal (HPP) bawaan =====
- * Diambil dari tab "Pricing 2" kolom Capital di sheet Proyeksi Harga, 22 Desember 2026.
- * Hanya dipakai kalau sheet harga belum punya kolom HPP, supaya kalkulator tetap jalan.
- * Angka di sini TIDAK ikut berubah saat harga di sheet diubah.
- */
-export const DEFAULT_MODAL_LIST: Record<string, number> = {
-  "mc-single mecca": 770000,
-  "mc-couple mecca": 820000,
-  "mc-family mecca": 920000,
-  "mc-big family mecca": 1020000,
-  "cp-single mecca": 1250000,
-  "cp-couple mecca": 1350000,
-  "cp-family mecca": 1550000,
-  "cp-big family mecca": 1750000,
-  "mc-single madina": 770000,
-  "mc-couple madina": 820000,
-  "mc-family madina": 920000,
-  "mc-big family madina": 1020000,
-  "cp-single madina": 1250000,
-  "cp-couple madina": 1350000,
-  "cp-family madina": 1550000,
-  "cp-big family madina": 1750000,
-  "single mecca": 1200000,
-  "couple mecca": 1300000,
-  "family mecca": 1500000,
-  "big family mecca": 1700000,
-  "single madina": 1200000,
-  "couple madina": 1300000,
-  "family madina": 1500000,
-  "big family madina": 1700000,
-  "al-ula doc only": 3410000,
-  "jabal single": 1350000,
-  "jabal couple": 1450000,
-  "jabal family": 1650000,
-  "jabal big family": 1850000,
-  "jabal single signature": 2450000,
-  "jabal couple signature": 2550000,
-  "jabal family signature": 2750000,
-  "jabal big family signature": 2950000,
-  "free photo edit 20": 30000,
-  "free storyboard": 30000,
-  "free memorial box": 50000,
-  "free album": 360000,
-  "add on video 60 detik": 100000,
-  "add on 20 photo": 30000,
-  "add on video 30 detik": 70000,
-  "add on photo c": 30000,
-  "add on video c": 100000,
-  "add on photo d": 30000,
-  "add on video d": 100000,
-  "add on photo f": 30000,
-  "add on video f": 100000,
-  "add on photo g": 30000,
-  "add on video g": 100000,
-  "add people": 100000,
-  "add people 2": 200000,
-  "add people 3": 300000,
-  "add people 4": 400000,
-  "add people 12": 1200000,
-  "wedding 1 fg": 2280000,
-  "wedding 2 fg": 4940000,
-  "umroh session": 1350000,
-  album: 360000,
-};
-
-export type ModalSource = "sheet" | "default";
-
-/** Sheet harga sudah punya kolom HPP? */
-export function modalDariSheet(priceList: PriceItem[]): boolean {
-  return priceList.some((p) => p.modal !== undefined && p.modal > 0);
-}
-
-export function getModalSource(priceList: PriceItem[]): ModalSource {
-  return modalDariSheet(priceList) ? "sheet" : "default";
-}
-
-/** Harga modal satu item: dari sheet dulu, kalau tidak ada baru angka bawaan */
-export function getModalByName(name: string, priceList: PriceItem[]): number | undefined {
-  const key = normalizeNama(name);
-  const item = priceList.find((p) => normalizeNama(p.name) === key);
-  if (item?.modal !== undefined && item.modal > 0) return item.modal;
-  return DEFAULT_MODAL_LIST[key];
-}
 
 /* ===== Daftar harga dari Google Sheets ===== */
 
 // Link "Publikasikan ke web" (format CSV) dari Google Sheet "Harga Arah Pulang".
 // Kolom A = Paket, kolom B = Harga, kolom C = HPP (opsional). Baris 1 adalah judul kolom.
+import { ambilDaftarHarga } from "../utils/hargaApi";
+
+/** Tidak dipakai lagi sejak harga diambil lewat Apps Script. Disimpan untuk rujukan. */
 export const PRICE_SHEET_CSV_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vSgUoyBA5kHKGl4SCF5hAytdY2eyYWwczk5hn1SCKw0YQYCcnGaKW2v-trX8uvdg04x87POPhpHBooa/pub?gid=0&single=true&output=csv";
 
@@ -195,7 +113,7 @@ export function parsePriceCsv(csv: string): PriceItem[] {
   const result: PriceItem[] = [];
   const seen = new Set<string>();
   lines.forEach((line, index) => {
-    const [nameRaw = "", priceRaw = "", modalRaw = ""] = parseCsvLine(line);
+    const [nameRaw = "", priceRaw = ""] = parseCsvLine(line);
     const name = nameRaw.trim();
     // Lewati baris judul kolom
     if (index === 0 && name.toLowerCase() === "paket") return;
@@ -204,8 +122,7 @@ export function parsePriceCsv(csv: string): PriceItem[] {
     const key = normalizeNama(name);
     if (seen.has(key)) return;
     seen.add(key);
-    const modal = parseAngka(modalRaw);
-    result.push(modal > 0 ? { name, price, modal } : { name, price });
+    result.push({ name, price });
   });
   return result;
 }
@@ -232,9 +149,8 @@ export function loadInitialPriceList(): PriceListResult {
 /** Ambil harga terbaru dari Google Sheet. Kalau gagal, pakai harga terakhir yang tersimpan. */
 export async function fetchPriceList(): Promise<PriceListResult> {
   try {
-    const res = await fetch(PRICE_SHEET_CSV_URL, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const list = parsePriceCsv(await res.text());
+    const dari = await ambilDaftarHarga();
+    const list: PriceItem[] = dari.map((it) => ({ name: it.nama, price: it.harga }));
     if (list.length === 0) throw new Error("Daftar harga kosong");
     const fetchedAt = Date.now();
     try {
