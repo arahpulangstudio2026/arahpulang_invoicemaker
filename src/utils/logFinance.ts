@@ -36,7 +36,7 @@ export interface LogFinanceResult {
 /** Nama item yang dianggap Add-on (bukan paket utama) */
 export function isAddOn(name: string): boolean {
   const n = name.trim().toLowerCase();
-  return n.startsWith("add") || n === "storyboard" || n.startsWith("photo ");
+  return n.startsWith("add") || n.startsWith("free ") || n === "storyboard" || n.startsWith("photo ");
 }
 
 /**

@@ -113,3 +113,23 @@ export async function cekDiskonApi(
     pesan: data.pesan,
   };
 }
+
+/* ===== 3) Voucher bundling ===== */
+
+export interface Voucher {
+  kode: string;
+  paket: string;
+  /** Dua paket yang harus ada di invoice */
+  item: string[];
+  hargaAkhir: number;
+  free: { nama: string; qty: number; harga: number }[];
+}
+
+export async function ambilVoucher(signal?: AbortSignal): Promise<Voucher[]> {
+  const data = await panggil({ action: "voucher" }, signal);
+  // Apps Script lama belum kenal action ini, jawabannya tidak berisi daftar voucher
+  if (!Array.isArray(data.voucher)) throw new Error("Voucher belum dipasang di Apps Script");
+  return (data.voucher as Voucher[]).filter(
+    (v) => v && v.kode && v.item?.length === 2 && v.hargaAkhir > 0 && Array.isArray(v.free)
+  );
+}

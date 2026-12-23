@@ -1,5 +1,5 @@
 import jsPDF from "jspdf";
-import { InvoiceData, formatRupiah, formatTanggal, generateFileName } from "../types/invoice";
+import { InvoiceData, formatRupiah, formatTanggal, generateFileName, rincianDiskon } from "../types/invoice";
 import { LOGO_BASE64 } from "./logoData";
 import { DELVONA_TTF_BASE64 } from "./fontDelvona";
 import { TERMS_INTRO, TERMS_SECTIONS, TERMS_SUBTITLE } from "./termsContent";
@@ -277,7 +277,7 @@ function drawInvoiceTotals(doc: jsPDF, data: InvoiceData, startY: number, contin
   const isFull = data.paymentType === "Full Payment" && data.previousDP !== undefined;
   const hasPrevDP = isFull && (data.previousDP ?? 0) > 0;
 
-  let y = ensureSpace(doc, startY, 46, continueLabel);
+  let y = ensureSpace(doc, startY, 46 + (rincianDiskon(data).length - 1) * 7, continueLabel);
 
   const row = (label: string, value: string, opts: { bold?: boolean; color?: RGB; size?: number } = {}) => {
     const size = opts.size ?? 11.5;
@@ -289,7 +289,10 @@ function drawInvoiceTotals(doc: jsPDF, data: InvoiceData, startY: number, contin
 
   row("Subtotal", formatRupiah(data.subtotal));
   y += 7;
-  row("Diskon", data.discount > 0 ? `- ${formatRupiah(data.discount)}` : formatRupiah(0));
+  rincianDiskon(data).forEach((d, i) => {
+    if (i > 0) y += 7;
+    row(d.label, d.nilai > 0 ? `- ${formatRupiah(d.nilai)}` : formatRupiah(0));
+  });
   y += 4.5;
   hLine(doc, labelX, y, RIGHT, C.gold, 0.4);
   y += 8;
@@ -451,7 +454,7 @@ export function generateReceiptPDF(data: InvoiceData): void {
     y = ensureSpace(doc, y, 8, label);
     kv(`${item.name}  x${item.qty}`, formatRupiah(item.subtotal));
   });
-  if (data.discount > 0) kv("Diskon", `- ${formatRupiah(data.discount)}`);
+  if (data.discount > 0) rincianDiskon(data).forEach((d) => kv(d.label, `- ${formatRupiah(d.nilai)}`));
   y = ensureSpace(doc, y, 30, label);
   kv("Total Transaksi", formatRupiah(data.total), { bold: true });
   if (hasPrevDP) kv("DP Terbayar Sebelumnya", formatRupiah(data.previousDP!));

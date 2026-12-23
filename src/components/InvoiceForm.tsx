@@ -15,11 +15,13 @@ import {
   generateFileName,
   getTodayDate,
   formatTanggal,
+  rincianDiskon,
 } from "../types/invoice";
 import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
 import { sendLogFinance, isAddOn, joinItems, JenisDokumen, LogFinancePayload } from "../utils/logFinance";
 import { isNamaLengkap, cariDobel, peringatanNominalDP, pilihanBulan } from "../utils/cekDokumen";
-import { ambilPin, simpanPin } from "../utils/hargaApi";
+import { ambilPin, simpanPin, ambilVoucher, Voucher } from "../utils/hargaApi";
+import { cariVoucherCocok, alasanTidakCocok, terapkanVoucher, catatanVoucher, kodeDariCatatan } from "../utils/voucher";
 
 const ADMIN_NAME_KEY = "invoice_admin_name";
 /** Batas waktu cek kuitansi dobel sebelum kirim (10 detik) */
@@ -29,6 +31,7 @@ import PackageSearch from "./PackageSearch";
 import ClientLogSearch, { LogFill, LogRow, cariLog } from "./ClientLogSearch";
 import DiscountCalculator from "./DiscountCalculator";
 import NumInput from "./NumInput";
+import VoucherBox from "./VoucherBox";
 
 interface FormItem {
   name: string;
@@ -181,6 +184,12 @@ export default function InvoiceForm() {
   const [dpDueStr, setDpDueStr] = useState("");
   const [items, setItems] = useState<FormItem[]>([{ name: "", qty: 1 }]);
   const [discountStr, setDiscountStr] = useState("");
+  // Voucher bundling dari Proyeksi Harga. Kosong kalau belum bisa dimuat.
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [voucherKode, setVoucherKode] = useState("");
+  const [voucherPesan, setVoucherPesan] = useState("");
+  // Transaksi dari log yang dulu memakai voucher: harga lamanya dipertahankan
+  const [voucherLog, setVoucherLog] = useState<{ kode: string; diskon: number; hargaAwal: number } | null>(null);
   const [amountPaidStr, setAmountPaidStr] = useState("");
   const [note, setNote] = useState("");
   // Data yang terakhir diisi dari Log Invoice (untuk banner pengecekan)
@@ -212,30 +221,38 @@ export default function InvoiceForm() {
   // Track what was generated: 'invoice', 'receipt', or 'both'
   const [generatedType, setGeneratedType] = useState<"invoice" | "receipt" | "both" | null>(null);
 
-  const discount = discountStr === "" ? 0 : parseInt(discountStr, 10) || 0;
+  const diskonManual = discountStr === "" ? 0 : parseInt(discountStr, 10) || 0;
   const amountPaidRaw = amountPaidStr === "" ? 0 : parseInt(amountPaidStr, 10) || 0;
 
   // Kosong = otomatis 50%, diisi 0 = tanpa DP
   const previousDPRaw = previousDPStr === "" ? null : parseInt(previousDPStr, 10) || 0;
 
-  // Subtotal calculation
-  const subtotal = useMemo(() => {
-    return items
-      .filter((item) => item.name !== "")
-      .reduce((sum, item) => {
-        const price = getPriceByName(item.name, priceList) || 0;
-        return sum + price * item.qty;
-      }, 0);
-  }, [items, priceList]);
+  // Voucher cuma aktif selama syarat paketnya terpenuhi
+  const voucherCocok = useMemo(() => cariVoucherCocok(items, vouchers), [items, vouchers]);
+  const voucherAktif = voucherKode !== "" && voucherCocok?.kode === voucherKode ? voucherCocok : null;
+  const hasilVoucher = useMemo(
+    () => (voucherAktif ? terapkanVoucher(items, voucherAktif, priceList) : null),
+    [items, voucherAktif, priceList]
+  );
 
   const resolvedItems: InvoiceItem[] = useMemo(() => {
+    if (hasilVoucher) return hasilVoucher.items;
     return items
       .filter((item) => item.name !== "")
       .map((item) => {
         const price = getPriceByName(item.name, priceList) || 0;
         return { name: item.name, qty: item.qty, price, subtotal: price * item.qty };
       });
-  }, [items, priceList]);
+  }, [items, priceList, hasilVoucher]);
+
+  const subtotal = useMemo(() => resolvedItems.reduce((sum, item) => sum + item.subtotal, 0), [resolvedItems]);
+
+  const potonganVoucher = hasilVoucher?.potongan ?? 0;
+  const discount = potonganVoucher + diskonManual;
+  // Transaksi log masih sama persis dengan yang dulu dibuat pakai voucher
+  const voucherLogBerlaku =
+    voucherLog !== null && !voucherAktif && discount === voucherLog.diskon && subtotal === voucherLog.hargaAwal;
+  const kodeDokumen = voucherAktif?.kode ?? (voucherLogBerlaku ? voucherLog!.kode : undefined);
 
   const total = useMemo(() => Math.max(0, subtotal - discount), [subtotal, discount]);
 
@@ -286,10 +303,40 @@ export default function InvoiceForm() {
     setPriceLoading(false);
   }, []);
 
+  const refreshVouchers = useCallback(async () => {
+    if (!ambilPin()) return;
+    try {
+      setVouchers(await ambilVoucher());
+    } catch (err) {
+      // Tanpa voucher, form tetap jalan seperti biasa
+      console.warn("Voucher tidak bisa dimuat:", err);
+    }
+  }, []);
+
   // Ambil harga terbaru dari Google Sheet setiap kali aplikasi dibuka
   useEffect(() => {
     refreshPrices();
-  }, [refreshPrices]);
+    refreshVouchers();
+  }, [refreshPrices, refreshVouchers]);
+
+  // Paket diganti sampai syaratnya tidak terpenuhi: voucher dan item free ikut lepas
+  useEffect(() => {
+    if (voucherKode && !voucherAktif) {
+      setVoucherKode("");
+      setVoucherPesan(`Voucher ${voucherKode} dilepas karena paketnya berubah.`);
+    }
+  }, [voucherKode, voucherAktif]);
+
+  const pakaiVoucher = (kode: string) => {
+    if (voucherCocok?.kode !== kode) {
+      setVoucherPesan(alasanTidakCocok(kode, items, vouchers));
+      return;
+    }
+    setVoucherKode(kode);
+    setVoucherPesan("");
+    setVoucherLog(null);
+    setDiscountStr(""); // diskon manual lama tidak ditumpuk dengan voucher
+  };
 
   const addItem = () => setItems([...items, { name: "", qty: 1 }]);
 
@@ -353,7 +400,13 @@ export default function InvoiceForm() {
       nominalDokumen,
       sisaTagihan: data.remaining,
       // Keterangan tanggal hanya masuk ke log, tidak tampil di PDF
-      catatan: [data.note, bookingBulanSaja ? "Tanggal shoot belum pasti" : ""].filter(Boolean).join(" | "),
+      catatan: [
+        data.note,
+        data.voucherKode ? catatanVoucher(data.voucherKode) : "",
+        bookingBulanSaja ? "Tanggal shoot belum pasti" : "",
+      ]
+        .filter(Boolean)
+        .join(" | "),
       dibuatOleh: adminName.trim(),
     };
   };
@@ -427,6 +480,12 @@ export default function InvoiceForm() {
     setDate(getTodayDate());
     setErrors([]);
     setLogFill(f);
+    const kodeLama = kodeDariCatatan(f.group.latest.catatan);
+    setVoucherKode("");
+    setVoucherPesan("");
+    setVoucherLog(
+      kodeLama ? { kode: kodeLama, diskon: f.group.latest.diskon, hargaAwal: f.group.latest.hargaAwal } : null
+    );
   };
 
   const resetInputFormState = () => {
@@ -443,6 +502,9 @@ export default function InvoiceForm() {
     setPreviousDPStr("");
     setNote("");
     setErrors([]);
+    setVoucherKode("");
+    setVoucherPesan("");
+    setVoucherLog(null);
   };
 
   const clearAllData = () => {
@@ -561,7 +623,10 @@ export default function InvoiceForm() {
               source={priceResult.source}
               fetchedAt={priceResult.fetchedAt}
               loading={priceLoading}
-              onRefresh={refreshPrices}
+              onRefresh={() => {
+                refreshPrices();
+                refreshVouchers();
+              }}
             />
           </section>
         )}
@@ -591,6 +656,7 @@ export default function InvoiceForm() {
                       setPinTersimpan(v);
                       setPinStr("");
                       refreshPrices();
+                      refreshVouchers();
                     }}
                     className="min-h-[44px] px-5 rounded-xl bg-amber-500 text-white font-semibold text-sm hover:bg-amber-600"
                   >
@@ -815,6 +881,24 @@ export default function InvoiceForm() {
               >
                 <span className="text-lg leading-none">+</span> Tambah Item
               </button>
+
+              {voucherLogBerlaku ? (
+                <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+                  Transaksi ini memakai voucher <b>{voucherLog!.kode}</b>. Item free dan potongannya sudah ikut dari log.
+                </p>
+              ) : (
+                vouchers.length > 0 && (
+                  <VoucherBox
+                    cocok={voucherCocok}
+                    aktif={voucherAktif}
+                    potongan={potonganVoucher}
+                    pesan={voucherPesan}
+                    onPakai={() => voucherCocok && pakaiVoucher(voucherCocok.kode)}
+                    onKetik={pakaiVoucher}
+                    onLepas={() => setVoucherKode("")}
+                  />
+                )
+              )}
             </section>
 
             {/* Payment */}
@@ -826,7 +910,9 @@ export default function InvoiceForm() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div>
-                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">Diskon (Rp)</label>
+                  <label className="block text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500 mb-1.5">
+                    {voucherAktif ? "Diskon tambahan di luar voucher (Rp)" : "Diskon (Rp)"}
+                  </label>
                   <NumInput value={formatRupiahInput(discountStr)} onChange={(val) => setDiscountStr(val.replace(/\D/g, ""))} min={0} placeholder="0" className={inputCls} />
                 </div>
                 {paymentType === "DP" && (
@@ -886,13 +972,23 @@ export default function InvoiceForm() {
                 )}
               </div>
 
-              <div className="mb-6">
-                <DiscountCalculator
-                  items={resolvedItems}
-                  discount={discount}
-                  onChangeDiscount={(rp) => setDiscountStr(rp > 0 ? String(rp) : "")}
-                />
-              </div>
+              {/* Harga voucher sudah disetujui di sheet, jadi tidak dinilai ulang per item */}
+              {!kodeDokumen ? (
+                <div className="mb-6">
+                  <DiscountCalculator
+                    items={resolvedItems}
+                    discount={discount}
+                    onChangeDiscount={(rp) => setDiscountStr(rp > 0 ? String(rp) : "")}
+                  />
+                </div>
+              ) : (
+                voucherAktif &&
+                diskonManual > 0 && (
+                  <p className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                    Ada diskon {formatRupiah(diskonManual)} di luar voucher. Diskusikan dulu sebelum dikirim ke klien.
+                  </p>
+                )
+              )}
 
               {/* Note Field */}
               <div className="mb-6">
@@ -913,10 +1009,16 @@ export default function InvoiceForm() {
                   <span className="text-slate-500">Subtotal</span>
                   <span className="text-slate-700 font-medium">{formatRupiah(subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-slate-500">Diskon</span>
-                  <span className="text-red-500 font-medium">- {formatRupiah(discount)}</span>
-                </div>
+                {rincianDiskon({
+                  discount,
+                  voucherKode: kodeDokumen,
+                  voucherPotongan: voucherAktif ? potonganVoucher : discount,
+                }).map((d) => (
+                  <div key={d.label} className="flex justify-between gap-3 text-sm">
+                    <span className="text-slate-500 break-words">{d.label}</span>
+                    <span className="shrink-0 text-red-500 font-medium">- {formatRupiah(d.nilai)}</span>
+                  </div>
+                ))}
                 <div className="border-t border-gold-300 pt-3 flex justify-between text-base">
                   <span className="font-bold text-slate-800">Total</span>
                   <span className="font-bold text-gold-700 text-lg">
@@ -1001,6 +1103,8 @@ export default function InvoiceForm() {
                       paymentType,
                       items: resolvedItems,
                       discount,
+                      voucherKode: kodeDokumen,
+                      voucherPotongan: voucherAktif ? potonganVoucher : kodeDokumen ? discount : undefined,
                       amountPaid: 0,
                       previousDP: paymentType === "Full Payment" ? previousDP : undefined,
                       dpDue: paymentType === "DP" ? tagihanDP : undefined,
@@ -1061,6 +1165,8 @@ export default function InvoiceForm() {
                       paymentType,
                       items: resolvedItems,
                       discount,
+                      voucherKode: kodeDokumen,
+                      voucherPotongan: voucherAktif ? potonganVoucher : kodeDokumen ? discount : undefined,
                       amountPaid: receiptAmount,
                       previousDP: paymentType === "Full Payment" ? previousDP : undefined,
                       subtotal,
@@ -1135,7 +1241,9 @@ export default function InvoiceForm() {
                   </div>
                   <div className="bg-gold-50 rounded-lg p-4 space-y-2 text-sm border border-gold-100">
                     <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span>{formatRupiah(invoiceData.subtotal)}</span></div>
-                    <div className="flex justify-between"><span className="text-slate-500">Diskon</span><span className="text-red-500">- {formatRupiah(invoiceData.discount)}</span></div>
+                    {rincianDiskon(invoiceData).map((d) => (
+                      <div key={d.label} className="flex justify-between gap-3"><span className="text-slate-500 break-words">{d.label}</span><span className="shrink-0 text-red-500">- {formatRupiah(d.nilai)}</span></div>
+                    ))}
                     <div className="border-t border-gold-200 pt-2 flex justify-between font-bold text-base">
                       <span className="text-slate-800">Total</span>
                       <span className="text-gold-700">{formatRupiah(invoiceData.total)}</span>

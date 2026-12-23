@@ -19,7 +19,10 @@ export interface InvoiceData {
   date: string;
   paymentType: PaymentType;
   items: InvoiceItem[];
+  /** Total semua potongan, termasuk voucher */
   discount: number;
+  voucherKode?: string;
+  voucherPotongan?: number;
   amountPaid: number;
   previousDP?: number;
   /** Invoice DP: nominal DP yang harus dibayar (50% dari total) */
@@ -28,6 +31,17 @@ export interface InvoiceData {
   total: number;
   remaining: number;
   note: string;
+}
+
+/** Baris potongan untuk ringkasan, preview, dan PDF: voucher dan diskon biasa dipisah */
+export function rincianDiskon(
+  d: Pick<InvoiceData, "discount" | "voucherKode" | "voucherPotongan">
+): { label: string; nilai: number }[] {
+  if (!d.voucherKode) return [{ label: "Diskon", nilai: d.discount }];
+  const potongan = d.voucherPotongan ?? d.discount;
+  const baris = [{ label: `Voucher ${d.voucherKode}`, nilai: potongan }];
+  if (d.discount > potongan) baris.push({ label: "Diskon tambahan", nilai: d.discount - potongan });
+  return baris;
 }
 
 export const DEFAULT_PRICE_LIST: PriceItem[] = [
