@@ -20,8 +20,9 @@ import {
 import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
 import { sendLogFinance, isAddOn, joinItems, JenisDokumen, LogFinancePayload } from "../utils/logFinance";
 import { isNamaLengkap, cariDobel, peringatanNominalDP, pilihanBulan } from "../utils/cekDokumen";
-import { ambilPin, simpanPin, ambilVoucher, Voucher } from "../utils/hargaApi";
+import { ambilPin, ambilVoucher, Voucher, EVENT_PIN_DITOLAK, EVENT_PIN_DISIMPAN } from "../utils/hargaApi";
 import { cariVoucherCocok, alasanTidakCocok, terapkanVoucher, catatanVoucher, kodeDariCatatan } from "../utils/voucher";
+import PinForm from "./PinForm";
 
 const ADMIN_NAME_KEY = "invoice_admin_name";
 /** Batas waktu cek kuitansi dobel sebelum kirim (10 detik) */
@@ -180,7 +181,7 @@ export default function InvoiceForm() {
   const [paymentType, setPaymentType] = useState<PaymentType>("DP");
   const [previousDPStr, setPreviousDPStr] = useState("");
   const [pinTersimpan, setPinTersimpan] = useState(() => ambilPin());
-  const [pinStr, setPinStr] = useState("");
+  const [adaFokus, setAdaFokus] = useState(false);
   const [dpDueStr, setDpDueStr] = useState("");
   const [items, setItems] = useState<FormItem[]>([{ name: "", qty: 1 }]);
   const [discountStr, setDiscountStr] = useState("");
@@ -337,6 +338,38 @@ export default function InvoiceForm() {
     setVoucherLog(null);
     setDiscountStr(""); // diskon manual lama tidak ditumpuk dengan voucher
   };
+
+  // PIN ditolak sheet -> kotak PIN muncul lagi. PIN baru disimpan -> harga dimuat ulang.
+  useEffect(() => {
+    const ditolak = () => setPinTersimpan("");
+    const disimpan = () => {
+      setPinTersimpan(ambilPin());
+      refreshPrices();
+      refreshVouchers();
+    };
+    window.addEventListener(EVENT_PIN_DITOLAK, ditolak);
+    window.addEventListener(EVENT_PIN_DISIMPAN, disimpan);
+    return () => {
+      window.removeEventListener(EVENT_PIN_DITOLAK, ditolak);
+      window.removeEventListener(EVENT_PIN_DISIMPAN, disimpan);
+    };
+  }, [refreshPrices, refreshVouchers]);
+
+  // Di HP, bar bawah disembunyikan selama mengetik supaya tidak menutupi kolom
+  useEffect(() => {
+    const sentuh = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+    if (!sentuh) return;
+    const kolom = (t: EventTarget | null) =>
+      t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+    const masuk = (e: FocusEvent) => kolom(e.target) && setAdaFokus(true);
+    const keluar = (e: FocusEvent) => kolom(e.target) && setAdaFokus(false);
+    document.addEventListener("focusin", masuk);
+    document.addEventListener("focusout", keluar);
+    return () => {
+      document.removeEventListener("focusin", masuk);
+      document.removeEventListener("focusout", keluar);
+    };
+  }, []);
 
   const addItem = () => setItems([...items, { name: "", qty: 1 }]);
 
@@ -557,7 +590,7 @@ export default function InvoiceForm() {
   return (
     <div className="min-h-dvh bg-[#EFEEEB]">
       {/* Bar bawah: total selalu terlihat */}
-      {!generated && resolvedItems.length > 0 && (
+      {!generated && resolvedItems.length > 0 && !adaFokus && (
         <div
           className="fixed bottom-0 left-0 right-0 z-30 border-t border-gold-200 bg-white/95 backdrop-blur"
           style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
@@ -634,35 +667,9 @@ export default function InvoiceForm() {
         {!generated ? (
           <div className="space-y-6 pb-28">
             {!pinTersimpan && (
-              <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
                 <p className="text-sm font-semibold text-amber-900 mb-1">Masukkan PIN dulu</p>
-                <p className="text-xs text-amber-800 mb-3">
-                  PIN dipakai untuk mengambil daftar harga terbaru dan menilai diskon. Cukup sekali di perangkat ini.
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    value={pinStr}
-                    onChange={(e) => setPinStr(e.target.value)}
-                    placeholder="PIN admin"
-                    className="flex-1 px-4 py-3 min-h-[44px] border border-amber-300 rounded-xl text-[16px] sm:text-sm outline-none focus:border-amber-500 bg-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const v = pinStr.trim();
-                      if (!v) return;
-                      simpanPin(v);
-                      setPinTersimpan(v);
-                      setPinStr("");
-                      refreshPrices();
-                      refreshVouchers();
-                    }}
-                    className="min-h-[44px] px-5 rounded-xl bg-amber-500 text-white font-semibold text-sm hover:bg-amber-600"
-                  >
-                    Simpan
-                  </button>
-                </div>
+                <PinForm pesan="PIN dipakai untuk mengambil daftar harga terbaru dan menilai diskon. Cukup sekali di perangkat ini." />
               </div>
             )}
 

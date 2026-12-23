@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { InvoiceItem, formatRupiah, formatRupiahInput } from "../types/invoice";
 import { LABEL_STATUS, formatSkor, SKOR_MAKS } from "../utils/promoCalc";
-import { cekDiskonApi, HasilCekDiskon } from "../utils/hargaApi";
+import { cekDiskonApi, HasilCekDiskon, EVENT_PIN_DISIMPAN } from "../utils/hargaApi";
+import PinForm from "./PinForm";
 import { isAddOn } from "../utils/logFinance";
 import NumInput from "./NumInput";
 
@@ -30,6 +31,14 @@ export default function DiscountCalculator({
   const [memuat, setMemuat] = useState(false);
   const [galat, setGalat] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [versiPin, setVersiPin] = useState(0);
+
+  // PIN baru disimpan (di sini atau di atas halaman) -> hitung ulang
+  useEffect(() => {
+    const ulang = () => setVersiPin((v) => v + 1);
+    window.addEventListener(EVENT_PIN_DISIMPAN, ulang);
+    return () => window.removeEventListener(EVENT_PIN_DISIMPAN, ulang);
+  }, []);
 
   const hargaNormal = items.reduce((n, it) => n + it.price * Math.max(1, it.qty), 0);
   const hargaAkhir = Math.max(0, hargaNormal - discount);
@@ -68,7 +77,8 @@ export default function DiscountCalculator({
       } catch (e: any) {
         if (!ctrl.signal.aborted) {
           setHasil(null);
-          setGalat(e?.message === "PIN belum diisi" ? "PIN belum diisi" : "Tidak bisa menghubungi sheet");
+          const m = e?.message;
+          setGalat(m === "PIN belum diisi" || m === "PIN salah" ? m : "Tidak bisa menghubungi sheet");
         }
       } finally {
         if (!ctrl.signal.aborted) setMemuat(false);
@@ -79,7 +89,7 @@ export default function DiscountCalculator({
       ctrl.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kunci]);
+  }, [kunci, versiPin]);
 
   const gantiMode = (m: Mode) => {
     setMode(m);
@@ -124,9 +134,11 @@ export default function DiscountCalculator({
   } else if (galat) {
     kunciStatus = "gagal";
     catatan =
-      galat === "PIN belum diisi"
-        ? "Masukkan PIN di bagian atas halaman dulu."
-        : "Coba lagi sebentar. Diskonnya tetap tersimpan.";
+      galat === "PIN salah"
+        ? "PIN di perangkat ini salah. Masukkan ulang di bawah."
+        : galat === "PIN belum diisi"
+        ? "Masukkan PIN admin di bawah dulu."
+        : "Tidak bisa menghubungi sheet. Coba lagi sebentar, diskonnya tetap tersimpan.";
   } else if (hasil) {
     kunciStatus = hasil.status;
     skor = hasil.skor;
@@ -204,6 +216,11 @@ export default function DiscountCalculator({
           </div>
         )}
         {catatan && !memuat && <p className="mt-1.5 text-xs opacity-90">{catatan}</p>}
+        {(galat === "PIN salah" || galat === "PIN belum diisi") && !memuat && (
+          <div className="mt-3">
+            <PinForm />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -16,27 +16,55 @@ const TIMEOUT_MS = 15000;
 
 /* ===== PIN ===== */
 
+let pinMemori = "";
+
 export function ambilPin(): string {
   try {
-    return localStorage.getItem(PIN_KEY) || "";
+    return localStorage.getItem(PIN_KEY) || pinMemori;
   } catch {
-    return "";
+    return pinMemori;
   }
 }
 
 export function simpanPin(pin: string): void {
+  pinMemori = pin.trim();
   try {
-    localStorage.setItem(PIN_KEY, pin.trim());
+    localStorage.setItem(PIN_KEY, pinMemori);
   } catch {
-    // abaikan (mode private)
+    // mode privat: cukup di memori selama halaman terbuka
   }
 }
 
 export function hapusPin(): void {
+  pinMemori = "";
   try {
     localStorage.removeItem(PIN_KEY);
   } catch {
     // abaikan
+  }
+}
+
+/** Kabari seluruh halaman bahwa PIN ditolak / baru disimpan. */
+export const EVENT_PIN_DITOLAK = "arahpulang:pin-ditolak";
+export const EVENT_PIN_DISIMPAN = "arahpulang:pin-disimpan";
+
+/**
+ * Cek PIN ke Apps Script SEBELUM disimpan.
+ * true = PIN benar, false = PIN salah. Gagal jaringan dilempar sebagai error.
+ */
+export async function cekPin(pin: string): Promise<boolean> {
+  const q = new URLSearchParams({ action: "harga", pin: pin.trim() });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(`${HARGA_API_URL}?${q.toString()}`, { signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data?.ok) return true;
+    if (data?.pesan === "PIN salah") return false;
+    throw new Error(data?.pesan || "Jawaban tidak dikenal");
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -56,7 +84,18 @@ async function panggil(params: Record<string, string>, signal?: AbortSignal): Pr
     const res = await fetch(`${HARGA_API_URL}?${q.toString()}`, { signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    if (!data?.ok) throw new Error(data?.pesan || "Permintaan ditolak");
+    if (!data?.ok) {
+      if (data?.pesan === "PIN salah") {
+        hapusPin();
+        try {
+          window.dispatchEvent(new Event(EVENT_PIN_DITOLAK));
+        } catch {
+          // abaikan
+        }
+        throw new Error("PIN salah");
+      }
+      throw new Error(data?.pesan || "Permintaan ditolak");
+    }
     return data;
   } finally {
     clearTimeout(timer);
