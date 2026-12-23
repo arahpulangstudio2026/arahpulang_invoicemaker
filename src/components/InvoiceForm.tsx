@@ -17,7 +17,6 @@ import {
   formatTanggal,
   rincianDiskon,
 } from "../types/invoice";
-import { generateInvoicePDF, generateReceiptPDF } from "../utils/pdfGenerator";
 import { sendLogFinance, isAddOn, joinItems, JenisDokumen, LogFinancePayload } from "../utils/logFinance";
 import { isNamaLengkap, cariDobel, peringatanNominalDP, pilihanBulan } from "../utils/cekDokumen";
 import { ambilPin, simpanPin, ambilVoucher, Voucher } from "../utils/hargaApi";
@@ -361,8 +360,26 @@ export default function InvoiceForm() {
     ? generateFileName("RCP", invoiceData.paymentType, invoiceData.clientName, invoiceData.date) + ".pdf"
     : "Receipt.pdf";
 
-  const downloadInvoice = () => { if (invoiceData) generateInvoicePDF(invoiceData); };
-  const downloadReceipt = () => { if (invoiceData) generateReceiptPDF(invoiceData); };
+  // Pembuat PDF (jsPDF, logo, font) cukup besar, jadi baru dimuat saat pertama kali download
+  const muatPdf = () => import("../utils/pdfGenerator");
+  const downloadInvoice = () => {
+    if (!invoiceData) return;
+    const data = invoiceData;
+    muatPdf()
+      .then((m) => m.generateInvoicePDF(data))
+      .catch(() => showToast("PDF gagal dibuat. Periksa koneksi, lalu coba lagi.", false));
+  };
+  const downloadReceipt = () => {
+    if (!invoiceData) return;
+    const data = invoiceData;
+    muatPdf()
+      .then((m) => m.generateReceiptPDF(data))
+      .catch(() => showToast("PDF gagal dibuat. Periksa koneksi, lalu coba lagi.", false));
+  };
+  // Mulai unduh pembuat PDF begitu dokumen jadi, supaya tombol download tetap terasa instan
+  useEffect(() => {
+    if (generated) muatPdf().catch(() => {});
+  }, [generated]);
 
   // Simpan nama admin di perangkat, supaya tidak perlu diketik ulang
   useEffect(() => {
