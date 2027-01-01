@@ -26,7 +26,7 @@ const C = {
 
 const BANK_INFO = {
   bankName: "BNI",
-  accountNumber: "2098478660",
+  accountNumber: "2110740796",
   accountName: "Dzikri Alif Aulia",
 };
 
